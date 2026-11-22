@@ -128,6 +128,8 @@ LEVELS = [
         dead_trees=60,
         rocks=20,
         graves=70,
+        snow_drifts=70,             # small hills of snow
+        snowfall=1.0,               # falling snow (0 = none, 1 = steady)
         cabin=True,
         keys=5,
         batteries=5,

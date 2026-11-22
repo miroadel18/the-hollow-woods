@@ -36,6 +36,7 @@ from levels import ENDING, INTRO, LEVELS, TITLE
 from particles import ParticleSystem
 from postfx import PostFX
 from shadows import LanternShadow, SHADOW_UNIT
+from snow import Snowfall
 from textures import load_all
 from world import World
 
@@ -99,6 +100,7 @@ class Game:
         }
         self.post = PostFX()
         self.shadow = LanternShadow(size=1024, far=8.5)
+        self.snowfall = Snowfall()
         self.player_parts = []
         self.render_scale = 0.75        # 3D scene resolution compared to the window ([ and ] change it)
         self.show_info = False
@@ -170,6 +172,15 @@ class Game:
         self.particles.set_fireflies(cfg["fireflies"], cfg["firefly_color"], self.player.pos, w)
         self.keys_found = 0
         self.level_time = 0.0
+        # ---- FOG SURGE: in some chapters (chosen at random) a thick, dark fog
+        # rolls in now and then.  The lantern (and its oil) matter much more then.
+        self.surge = 0.0                    # 0 = normal weather, 1 = full surge (smoothed)
+        self.surge_target = 0.0
+        self.surge_clock = 0.0
+        self.surge_end = None
+        chance = cfg.get("fog_surge_chance", 0.6)
+        self.surge_next = float(self.rng.uniform(45, 120)) if self.rng.random() < chance else None
+        self.compute_env()
         self.messages = []
 
     def flame_pos(self, i):
@@ -408,6 +419,45 @@ class Game:
         return False
 
     # ==================================================================
+    # weather: the fog surge
+    # ==================================================================
+    def start_fog_surge(self, duration=None):
+        self.surge_target = 1.0
+        self.surge_end = self.surge_clock + (duration or float(self.rng.uniform(30, 50)))
+        self.surge_next = None
+        self.say("A cold fog rolls in... keep your lantern burning.", 4.5)
+
+    def update_fog_surge(self, dt):
+        self.surge_clock += dt
+        if self.surge_next is not None and self.surge_clock >= self.surge_next:
+            self.start_fog_surge()
+        if self.surge_end is not None and self.surge_clock >= self.surge_end:
+            self.surge_target, self.surge_end = 0.0, None
+            self.say("The fog thins again.", 3.0)
+            if self.rng.random() < 0.55:                      # maybe it comes back later
+                self.surge_next = self.surge_clock + float(self.rng.uniform(80, 160))
+        # ease in and out over a few seconds (exponential smoothing)
+        self.surge += (self.surge_target - self.surge) * min(1.0, dt * 0.35)
+
+    def compute_env(self):
+        """The light and fog for this frame: the chapter's own values, blended
+        towards a thick, dark fog by the surge amount s."""
+        cfg, s = self.cfg, self.surge
+        look = dict(cfg["look"])
+        look["exposure"] = look["exposure"] * (1.0 - 0.12 * s)
+        look["vignette"] = look["vignette"] + 0.18 * s
+        look["saturation"] = look["saturation"] * (1.0 - 0.35 * s)
+        self.env = dict(
+            fog_color=tuple(c * (1.0 - 0.5 * s) for c in cfg["fog_color"]),
+            fog_density=cfg["fog_density"] * (1.0 + 1.4 * s),
+            ambient=tuple(c * (1.0 - 0.55 * s) for c in cfg["ambient"]),
+            ambient_ground=tuple(c * (1.0 - 0.5 * s) for c in cfg.get("ambient_ground", (0.1, 0.1, 0.1))),
+            moon_color=tuple(c * (1.0 - 0.65 * s) for c in cfg["moon_color"]),
+            sky_visibility=cfg["sky_visibility"] * (1.0 - 0.85 * s),
+            look=look,
+        )
+
+    # ==================================================================
     # update
     # ==================================================================
     def update(self, dt):
@@ -437,6 +487,7 @@ class Game:
         if s != "play":
             self.player.parts()
             return
+        self.update_fog_surge(dt)
 
         self.level_time += dt
         win, p, w, cam = self.window, self.player, self.world, self.camera
@@ -540,19 +591,19 @@ class Game:
     # rendering
     # ==================================================================
     def set_scene_uniforms(self, sh, view, proj, cam_pos, light):
-        cfg, w = self.cfg, self.world
+        cfg, w, env = self.cfg, self.world, self.env
         sh.use()
         sh.set_mat4("view", view)
         sh.set_mat4("projection", proj)
         sh.set_vec3("viewPos", cam_pos)
         sh.set_float("time", self.time)
-        sh.set_vec3("ambient", cfg["ambient"])
-        sh.set_vec3("ambientGround", cfg.get("ambient_ground", (0.1, 0.1, 0.1)))
+        sh.set_vec3("ambient", env["ambient"])
+        sh.set_vec3("ambientGround", env["ambient_ground"])
         sh.set_float("fogScale", 1.0)
         sh.set_vec3("moon.direction", -MOON_DIR)
-        sh.set_vec3("moon.color", cfg["moon_color"])
-        sh.set_vec3("fogColor", cfg["fog_color"])
-        sh.set_float("fogDensity", cfg["fog_density"])
+        sh.set_vec3("moon.color", env["moon_color"])
+        sh.set_vec3("fogColor", env["fog_color"])
+        sh.set_float("fogDensity", env["fog_density"])
         sh.set_float("beamStrength", 0.12 if self.beam_enabled else 0.0)
 
         on, pos, d, inner, outer, rng, intensity = light
@@ -741,7 +792,7 @@ class Game:
         if not props:
             return
         sh = self.scene
-        far = 3.2 / max(self.cfg["fog_density"], 1e-3)          # past this, the fog hides everything
+        far = 3.2 / max(self.env["fog_density"], 1e-3)          # past this, the fog hides everything
         eye = self._eye
         sh.set_int("glossInAlpha", 1)
         sh.set_int("normalTex", 5)
@@ -767,7 +818,7 @@ class Game:
         sk = self.sky
         self.set_scene_uniforms(sk, glm.mat4(glm.mat3(view)), proj, cam_pos, light)
         sk.set_vec3("cameraPos", cam_pos)
-        sk.set_float("skyVisibility", self.cfg["sky_visibility"])
+        sk.set_float("skyVisibility", self.env["sky_visibility"])
         sk.set_int("skyTex", 0)
         GL.glActiveTexture(GL.GL_TEXTURE0)
         GL.glBindTexture(GL.GL_TEXTURE_2D, self.tex["sky_overcast"])
@@ -803,8 +854,8 @@ class Game:
         ps.set_mat4("view", view)
         ps.set_mat4("projection", proj)
         ps.set_vec3("viewPos", cam_pos)
-        ps.set_vec3("fogColor", self.cfg["fog_color"])
-        ps.set_float("fogDensity", self.cfg["fog_density"])
+        ps.set_vec3("fogColor", self.env["fog_color"])
+        ps.set_float("fogDensity", self.env["fog_density"])
         ps.set_int("particleTex", 0)
         inv = glm.inverse(view)
         right = glm.vec3(inv[0])
@@ -828,6 +879,10 @@ class Game:
         for i in self.lit:
             halos.append((tuple(self.flame_pos(i)), 1.3, (0.5, 0.75, 1.0, 0.55)))
         self.particles.draw(ps, self.tex["glow"], self.tex["smoke"], right, up, self.time, halos)
+
+        # ---- falling snow (GPU points) --------------------------------------------
+        self.snowfall.draw(view, proj, cam_pos, self.time, self.post.size[1], self.camera.fov, self.env,
+                           self.player.lantern_pos, self.lantern_on(), self.cfg.get("snowfall", 0.0))
 
     def render_minimap(self, fbw, fbh, scale):
         """A second VIEWPORT in the top-right corner, looking straight down with
@@ -898,7 +953,8 @@ class Game:
         # 1) the 3D scene goes into an off-screen texture (smaller than the window = faster)
         self.post.resize(fbw * self.render_scale, fbh * self.render_scale)
         self.post.begin()
-        fog = self.cfg["fog_color"]
+        self.compute_env()
+        fog = self.env["fog_color"]
         GL.glClearColor(fog[0], fog[1], fog[2], 1.0)
         GL.glClear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT)
         GL.glEnable(GL.GL_DEPTH_TEST)
@@ -911,7 +967,7 @@ class Game:
         self.render_scene(cam.view_matrix(), cam.projection(aspect), cam.position, light, aspect)
 
         # 2) colour grading, vignette, film grain -> onto the screen
-        self.post.end(fbw, fbh, self.time, self.cfg["look"])
+        self.post.end(fbw, fbh, self.time, self.env["look"])
 
         # 3) minimap and HUD on top, at full resolution, not graded
         minimap = None

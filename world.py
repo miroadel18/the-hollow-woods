@@ -122,6 +122,7 @@ class World:
         self.shadow_chunks = []     # the same scenery in map tiles, for the lantern shadows
         self.backdrop = []          # castle + mountains (drawn with less fog)
         self.props = []             # imported 3D models (models.Prop)
+        self.grave_spots = []       # where the gravestone groups stand (snow drifts pile up there)
         self.gate_open = 0.0
         self.gate_unlocked = False
         self.parts = {}             # material name -> list of geometries, merged at the end
@@ -138,6 +139,7 @@ class World:
             self._build_cabin()
         self._build_landmarks()
         self._build_vegetation()
+        self._build_snow_drifts()
         self._build_backdrop()
         self._finish()
 
@@ -1119,32 +1121,86 @@ class World:
     # graveyard + cabin (chapter III)
     # ==================================================================
     def _build_graveyard(self):
+        """Rows of old gravestones (the Sketchfab model: 3 stones + a broken one each),
+        with a gap in the middle for the path.  No crosses anywhere."""
         rng = self.rng
         cz = self.gate.z - 20
+        groups = max(1, self.cfg["graves"] // 4)
         count = 0
         for row in range(7):
-            for col in range(-6, 7):
-                if count >= self.cfg["graves"] or rng.random() < 0.25 or abs(col) < 1:
+            for col in (-3, -2, -1, 1, 2, 3):
+                if count >= groups or rng.random() < 0.2:
                     continue
-                x = col * 3.4 + rng.uniform(-0.5, 0.5)
-                z = cz - row * 4.0 + rng.uniform(-0.4, 0.4)
-                if not self._free(x, z, 0.8) or self.path_dist(x, z) < 2.5:
+                x = col * 5.6 + rng.uniform(-0.6, 0.6)
+                z = cz - row * 4.4 + rng.uniform(-0.4, 0.4)
+                if not self._free(x, z, 2.4) or self.path_dist(x, z) < 3.5:
                     continue
-                y = self.ground(x, z)
-                m = glm.rotate(T(x, y, z), float(rng.uniform(-0.25, 0.25)), UP)
-                m = glm.rotate(m, float(rng.uniform(-0.15, 0.15)), glm.vec3(1, 0, 0))
-                if rng.random() < 0.7:
-                    slab = M.transform(M.box(0.8, 1.0, 0.2), T(0, 0.45, 0))
-                    top = M.transform(M.cylinder(0.4, 0.4, 0.2, 12),
-                                      glm.rotate(T(0, 0.95, -0.1), math.pi / 2, glm.vec3(1, 0, 0)))
-                    self.add("stone", M.transform(M.merge([slab, top]), m))
-                else:
-                    post = M.transform(M.box(0.22, 1.6, 0.22), T(0, 0.7, 0))
-                    arm = M.transform(M.box(0.9, 0.22, 0.22), T(0, 1.1, 0))
-                    self.add("stone", M.transform(M.merge([post, arm]), m))
-                self.circles.append((x, z, 0.55))
-                self.clear.append((x, z, 1.0))
+                self.place_model("gravestones", x, z, scale=float(rng.uniform(0.95, 1.12)),
+                                 yaw=float(rng.uniform(-0.22, 0.22)),
+                                 blockers=[(-1.5, 0, 0.45), (0, 0, 0.45), (1.5, 0, 0.45)])
+                self.grave_spots.append(glm.vec3(x, 0, z))
+                self.clear.append((x, z, 2.6))
                 count += 1
+
+    def _build_snow_drifts(self):
+        """Small hills of snow: half-buried, flattened spheres.  Wind piles snow up
+        behind things, so drifts gather at gravestones, trees and rocks too."""
+        n = self.cfg.get("snow_drifts", 0)
+        if not n:
+            return
+        rng, L = self.rng, self.L
+        spots = [(g.x + rng.uniform(-1.5, 1.5), g.z - 1.2, 1.0) for g in self.grave_spots]
+        trees = list(self.tree_circles)
+        rng.shuffle(trees)
+        spots += [(x + rng.uniform(-1, 1), z - r - 0.8, 0.8) for x, z, r in trees[:n // 3]]
+        while len(spots) < n + len(self.grave_spots) + n // 3:
+            x, z = rng.uniform(-L, L), rng.uniform(-L, self.gate.z - 2)
+            if self.path_dist(x, z) > 3.0:
+                spots.append((x, z, rng.uniform(1.0, 1.8)))
+        for x, z, size in spots:
+            if self.path_dist(x, z) < 2.2:
+                continue                                    # keep the path walkable
+            sx = rng.uniform(1.6, 3.2) * size
+            sz = rng.uniform(1.2, 2.2) * size
+            sy = rng.uniform(0.25, 0.45) * size
+            self.add("snow_drift", self._mound(x, z, sx, sz, sy, float(rng.uniform(0, 6.28))))
+
+    def _mound(self, cx, cz, rx, rz, h, yaw, rings=7, segs=22):
+        """A smooth hill of snow that HUGS the ground: a polar grid whose height is
+        ground + h * (1 - r^2)^2, so its edge melts into the terrain (no hard rim).
+        Normals come from the slope (finite differences) of that height."""
+        c, s_ = math.cos(yaw), math.sin(yaw)
+
+        def height(px, pz):
+            lx = ((px - cx) * c - (pz - cz) * s_) / rx
+            lz = ((px - cx) * s_ + (pz - cz) * c) / rz
+            r2 = np.minimum(lx * lx + lz * lz, 1.0)
+            return self.height(px, pz) + h * (1.0 - r2) ** 2 - 0.04
+
+        verts = []
+        for i in range(rings + 1):
+            r = i / rings
+            for j in range(segs):
+                a = 2 * math.pi * j / segs
+                lx, lz = math.cos(a) * r * rx * 1.02, math.sin(a) * r * rz * 1.02
+                verts.append((cx + lx * c + lz * s_, cz - lx * s_ + lz * c, r, a))
+        v = np.array(verts)
+        px, pz = v[:, 0], v[:, 1]
+        e = 0.05
+        y = height(px, pz)
+        dx = (height(px + e, pz) - height(px - e, pz)) / (2 * e)
+        dz = (height(px, pz + e) - height(px, pz - e)) / (2 * e)
+        n = np.column_stack([-dx, np.ones_like(dx), -dz])
+        n /= np.linalg.norm(n, axis=1, keepdims=True)
+        uv = np.column_stack([px * 0.25, pz * 0.25])
+        out = np.column_stack([px, y, pz, n, uv]).astype(np.float32)
+        idx = []
+        for i in range(rings):
+            for j in range(segs):
+                a0, a1 = i * segs + j, i * segs + (j + 1) % segs
+                b0, b1 = a0 + segs, a1 + segs
+                idx += [a0, a1, b0, a1, b1, b0]          # counter-clockwise seen from above
+        return out, np.array(idx, np.uint32)
 
     def _build_cabin(self):
         c = self.cabin
@@ -1352,6 +1408,7 @@ class World:
         "lamp_glass": ("white", (0.1, 0.1, 0.1), 0.0, 1, {"emission": (2.0, 1.25, 0.55)}),
         "char": ("white", (0.05, 0.045, 0.04), 0.0, 1, {"emission": (0.25, 0.06, 0.0)}),   # burnt / glowing embers
         "cloth_red": ("wool", (0.32, 0.08, 0.07), 0.05, 8, {}),
+        "snow_drift": ("snow", (0.8, 0.82, 0.86), 0.25, 24, {}),
     }
 
     SHADOW_CELL = 12.0
