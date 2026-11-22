@@ -1,0 +1,11 @@
+Model Information:
+* title:	Castle Ruin
+* source:	https://sketchfab.com/3d-models/castle-ruin-6cb4436fa31e4374a0c4ff3b9608623e
+* author:	LeeMoorhead (https://sketchfab.com/LeeMoorhead)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Castle Ruin" (https://sketchfab.com/3d-models/castle-ruin-6cb4436fa31e4374a0c4ff3b9608623e) by LeeMoorhead (https://sketchfab.com/LeeMoorhead) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

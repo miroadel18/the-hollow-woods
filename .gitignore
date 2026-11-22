@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.pyc
+
+# generated at runtime (rebuilt automatically)
+assets/*/.cache/
+screenshots/
+
+# macOS
+.DS_Store
+
+# local notes and test images (not part of the game)
+HANDOFF.md
+chapter2_card_check.png

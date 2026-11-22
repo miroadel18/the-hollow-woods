@@ -1,0 +1,1112 @@
+"""THE HOLLOW WOODS - a third-person horror game in modern OpenGL (3.3 core).
+
+Run:   python3 main.py
+Keys:  W A S D move      MOUSE look        SHIFT run       F flashlight on/off
+       E read a note     V first/third person   SCROLL zoom camera
+       B volumetric beam on/off (if your computer is slow)
+       ESC / P pause     ENTER continue
+
+Course topics used (see README.md for the full list):
+    transformations + hierarchical modelling   characters.py
+    viewing / projection (perspective + ortho)   camera.py, minimap below
+    Phong lighting: directional, spot, point     shaders/lighting.glsl
+    textures (procedural), wrapping, mipmaps     textures.py, glutils.py
+    blending: transparency, additive particles   particles.py, water, creature, HUD
+    viewports + scissor test (minimap)           Game.render_minimap()
+    fog                                          shaders/lighting.glsl
+"""
+import math
+import os
+import sys
+
+import OpenGL
+OpenGL.ERROR_CHECKING = "--debug" in sys.argv     # checking every GL call is slow in Python
+
+import glfw
+import glm
+import numpy as np
+from OpenGL import GL
+
+import meshes as M
+from camera import ThirdPersonCamera
+from characters import Character, Creature, Dragon, Part, Player
+from glutils import Shader, create_window
+from hud import HUD
+from levels import ENDING, INTRO, LEVELS, TITLE
+from particles import ParticleSystem
+from postfx import PostFX
+from shadows import LanternShadow, SHADOW_UNIT
+from textures import load_all
+from world import World
+
+IDENTITY = glm.mat4(1.0)
+ROMAN = ["I", "II", "III", "IV", "V"]
+FLAME_JUMP = 16.0       # seconds a soul flame stays on one stand before it jumps
+FLAME_WAIT = 15.0       # ...but it waits while the player is closer than this (metres)
+
+# where the sun hides behind the clouds in sky_overcast.png (u = 0.62, 0.30 down from the top)
+_PHI, _THETA = 0.30 * math.pi, 0.62 * 2 * math.pi
+MOON_DIR = glm.normalize(glm.vec3(math.sin(_PHI) * math.cos(_THETA), math.cos(_PHI),
+                                  math.sin(_PHI) * math.sin(_THETA)))
+
+
+def build_key_geometry():
+    """An old iron key: a ring of small boxes, a shaft and two teeth."""
+    parts = []
+    for i in range(14):
+        a = i / 14 * 2 * math.pi
+        m = glm.translate(IDENTITY, glm.vec3(math.cos(a) * 0.17, 0.42 + math.sin(a) * 0.17, 0))
+        m = glm.rotate(m, a, glm.vec3(0, 0, 1))
+        parts.append(M.transform(M.box(0.06, 0.09, 0.06), m))
+    parts.append(M.transform(M.box(0.06, 0.6, 0.06), glm.translate(IDENTITY, glm.vec3(0, -0.05, 0))))
+    for y in (-0.3, -0.18):
+        parts.append(M.transform(M.box(0.16, 0.06, 0.05), glm.translate(IDENTITY, glm.vec3(0.08, y, 0))))
+    return M.merge(parts)
+
+
+class Game:
+    def __init__(self, window, selftest=False):
+        self.window = window
+        self.selftest = selftest
+        print("Loading textures...")
+        self.tex = load_all()
+        self.scene = Shader("scene.vs", "scene.fs")
+        self.sky = Shader("sky.vs", "sky.fs")
+        self.pshader = Shader("particle.vs", "particle.fs")
+        self.hud = HUD(self.tex)
+        self.meshes = {
+            "box": M.Mesh(M.box()),
+            "sphere": M.Mesh(M.sphere(0.5, 16, 12)),
+            "cyl": M.Mesh(M.cylinder(0.5, 0.5, 1.0, 12)),
+            "cone": M.Mesh(M.cone(0.5, 1.0, 12)),
+            "key": M.Mesh(build_key_geometry()),
+            "paper": M.Mesh(M.box(0.36, 0.012, 0.46)),
+            # body parts: pill shapes hanging down from their joint
+            "cap_thigh": M.Mesh(M.capsule(0.09, 0.48)),
+            "cap_shin": M.Mesh(M.capsule(0.075, 0.47)),
+            "cap_upper": M.Mesh(M.capsule(0.065, 0.31)),
+            "cap_fore": M.Mesh(M.capsule(0.056, 0.29)),
+            "cap_cuff": M.Mesh(M.capsule(0.062, 0.09)),
+            # the wraith: a cone-shaped cloak and wide sleeves
+            "cloak": M.Mesh(M.cylinder(0.42, 0.21, 1.0, 20, caps=False)),
+            "cap_sleeve": M.Mesh(M.capsule(0.085, 0.34)),
+            "cap_sleeve2": M.Mesh(M.capsule(0.095, 0.36)),
+            "skirt": M.Mesh(M.cylinder(0.3, 0.2, 1.0, 18, caps=False)),
+            "torso": M.Mesh(M.cylinder(0.42, 0.5, 1.0, 16)),
+            # dragon wings (flat polygons)
+            "wing_in": M.Mesh(M.flat_poly([(0, 0.9), (1, 0.55), (1, -1.5), (0, -1.1)])),
+            "wing_out": M.Mesh(M.flat_poly([(0, 0.55), (1, 0.15), (0.55, -1.2), (0, -1.5)])),
+        }
+        self.post = PostFX()
+        self.shadow = LanternShadow(size=1024, far=8.5)
+        self.player_parts = []
+        self.render_scale = 0.75        # 3D scene resolution compared to the window ([ and ] change it)
+        self.show_info = False
+        self.fps = 0.0
+        self.cpu_ms = 0.0
+        self._fps_frames = 0
+        self._fps_time = 0.0
+        self.sky_mesh = M.Mesh(M.sphere(1.0, 48, 24))
+        self.rng = np.random.default_rng()
+
+        self.state = "title"
+        self.level_index = 0
+        self.rewards = set()
+        self.notes_read_total = 0
+        self.keys_total = 0
+        self.run_start = 0.0
+        self.time = 0.0
+        self.beam_enabled = True
+        self.fade = 1.0                 # black overlay, fades away
+        self.fade_target = 0.0
+        self.messages = []
+        self.note_text = None
+        self.mouse_dx = self.mouse_dy = 0.0
+        self.last_cursor = None
+        self.caught_flash = 0.0
+        self.end_time = 0.0
+        self.danger = 0.0
+
+        self.load_level(0)
+        if not selftest:
+            glfw.set_key_callback(window, self.on_key)
+            glfw.set_cursor_pos_callback(window, self.on_cursor)
+            glfw.set_scroll_callback(window, self.on_scroll)
+            glfw.set_mouse_button_callback(window, self.on_mouse_button)
+            if glfw.raw_mouse_motion_supported():
+                glfw.set_input_mode(window, glfw.RAW_MOUSE_MOTION, glfw.TRUE)
+
+    # ==================================================================
+    # levels
+    # ==================================================================
+    def load_level(self, index):
+        self.level_index = index
+        self.cfg = cfg = LEVELS[index]
+        print(f"Building {cfg['name']} - {cfg['subtitle']}...")
+        self.world = World(cfg, self.tex)
+        w = self.world
+        self.player = Player(glm.vec3(w.spawn.x, w.walk_height(w.spawn.x, w.spawn.z), w.spawn.z))
+        self.camera = ThirdPersonCamera()
+        self.creatures = []
+        for i in range(cfg["creatures"]):
+            c = Creature(w.spawn, cfg["creature_speed"] + 0.3 * i)
+            c.teleport_far(self.player, w, self.rng)
+            c.delay = 14.0 + 10.0 * i       # a short calm before it starts hunting
+            self.creatures.append(c)
+        self.adam = None
+        # ---- soul flames: 'need' of the flame sticks burn at a time; each flame
+        # jumps to another stick every 10 seconds (unless you are already close)
+        self.flames_needed = cfg["keys"]
+        self.flames_taken = 0
+        self.spent = set()                  # sticks whose flame was taken (dark for good)
+        order = list(self.rng.permutation(len(w.sticks)))
+        far = [i for i in order if glm.length(w.sticks[i] - w.spawn) > 15] + \
+              [i for i in order if glm.length(w.sticks[i] - w.spawn) <= 15]
+        self.lit = far[:self.flames_needed]
+        self.flame_timer = {i: FLAME_JUMP + k * 4.0 for k, i in enumerate(self.lit)}
+        c = w.castle_center
+        self.dragons = [Dragon(c, 70, 25, 14, 0.0, 1.0), Dragon(c, 95, 40, -11, 2.5, 0.8)]
+        self.particles = ParticleSystem(self.rng)
+        self.particles.set_fireflies(cfg["fireflies"], cfg["firefly_color"], self.player.pos, w)
+        self.keys_found = 0
+        self.level_time = 0.0
+        self.messages = []
+
+    def flame_pos(self, i):
+        return self.world.sticks[i] + glm.vec3(0.03, 2.05, 0)
+
+    def update_flames(self, dt):
+        """Soul flames: take one by touching its stick; every FLAME_JUMP s each flame jumps
+        (unless the player is within FLAME_WAIT m - then it waits for them)."""
+        w, p = self.world, self.player
+        for i in list(self.lit):
+            fp = self.flame_pos(i)
+            if math.hypot(fp.x - p.pos.x, fp.z - p.pos.z) < 1.9:          # take the flame
+                self.lit.remove(i)
+                self.spent.add(i)
+                self.flames_taken += 1
+                self.particles.emit(fp, 70, (0.15, 0.2, 0.15), (0, 0.6, 0), (1.6, 1.4, 1.6),
+                                    (0.55, 0.8, 1.0, 1.0), 1.4, 0.07)
+                if self.flames_taken < self.flames_needed:
+                    self.say(f"You took a soul flame  ({self.flames_taken} / {self.flames_needed})")
+                else:
+                    self.say("All the flames are yours. Somewhere ahead, a gate groans open...", 5)
+                    w.gate_unlocked = True
+                continue
+            self.flame_timer[i] -= dt
+            if self.flame_timer[i] > 0:
+                continue
+            if glm.length(fp - p.pos) < FLAME_WAIT:                      # you're close: it waits a moment
+                self.flame_timer[i] = 1.5
+                continue
+            free = [k for k in range(len(w.sticks)) if k not in self.spent and k not in self.lit
+                    and glm.length(w.sticks[k] - w.sticks[i]) > 10]
+            if not free:
+                self.flame_timer[i] = 10.0
+                continue
+            j = int(self.rng.choice(free))
+            self.particles.emit(fp, 25, (0.1, 0.2, 0.1), (0, 1.5, 0), (0.6, 0.6, 0.6), (0.55, 0.8, 1.0, 0.9), 0.9, 0.06)
+            self.lit[self.lit.index(i)] = j
+            self.flame_timer.pop(i)
+            self.flame_timer[j] = FLAME_JUMP
+            self.particles.emit(self.flame_pos(j), 25, (0.1, 0.2, 0.1), (0, 0.8, 0), (0.6, 0.6, 0.6),
+                                (0.55, 0.8, 1.0, 0.9), 0.9, 0.06)
+        # the flames flicker upwards (particles)
+        for i in self.lit:
+            if self.rng.random() < dt * 30:
+                self.particles.emit(self.flame_pos(i), 1, (0.06, 0.04, 0.06), (0, 0.9, 0), (0.15, 0.3, 0.15),
+                                    (0.5, 0.75, 1.0, 0.9), 0.7, 0.16)
+
+    def update_fires(self, dt):
+        """Campfires are made of particles: flames (additive), embers, smoke."""
+        ps, rng = self.particles, self.rng
+        blue = self.world.gate_unlocked
+        for f in getattr(self.world, "gate_torches", []):
+            if glm.length(f - self.player.pos) > 60 or not (rng.random() < dt * 45):
+                continue
+            col = (0.45, 0.7, 1.0, 0.9) if blue else (1.0, 0.45 + 0.2 * rng.random(), 0.12, 0.9)
+            ps.emit(f, 1, (0.08, 0.02, 0.08), (0, 1.2, 0), (0.15, 0.3, 0.15), col, 0.5, 0.16)
+        for f in self.world.fires:
+            if glm.length(f - self.player.pos) > 45:
+                continue
+            n = int(dt * 80 + rng.random())
+            if n:
+                ps.emit(f, n, (0.3, 0.05, 0.3), (0, 1.6, 0), (0.3, 0.5, 0.3),
+                        (1.0, 0.5 + 0.2 * rng.random(), 0.15, 0.9), 0.65, 0.34)
+            if rng.random() < dt * 7:
+                ps.emit(f + glm.vec3(0, 0.3, 0), 1, (0.2, 0.1, 0.2), (0, 2.2, 0), (0.6, 0.8, 0.6),
+                        (1.0, 0.6, 0.2, 1.0), 2.2, 0.03)
+            if rng.random() < dt * 5:
+                ps.emit(f + glm.vec3(0, 0.9, 0), 1, (0.2, 0.1, 0.2), (0.15, 0.9, 0.05), (0.2, 0.2, 0.2),
+                        (0.12, 0.12, 0.12, 0.35), 4.5, 0.6, additive=False)
+
+    def has(self, reward):
+        return reward in self.rewards
+
+    # ==================================================================
+    # input
+    # ==================================================================
+    def on_cursor(self, win, x, y):
+        if self.last_cursor is not None:
+            self.mouse_dx += x - self.last_cursor[0]
+            self.mouse_dy += y - self.last_cursor[1]
+        self.last_cursor = (x, y)
+
+    def on_scroll(self, win, dx, dy):
+        self.camera.zoom(dy)
+
+    def on_mouse_button(self, win, button, action, mods):
+        if action == glfw.PRESS and self.state in ("title", "intro", "chapter", "level_done", "ending"):
+            self.advance()
+
+    def capture_mouse(self, on):
+        mode = glfw.CURSOR_DISABLED if on else glfw.CURSOR_NORMAL
+        if glfw.get_input_mode(self.window, glfw.CURSOR) != mode:
+            glfw.set_input_mode(self.window, glfw.CURSOR, mode)
+            self.last_cursor = None
+
+    def on_key(self, win, key, scancode, action, mods):
+        if action != glfw.PRESS:
+            return
+        s = self.state
+        if key in (glfw.KEY_ENTER, glfw.KEY_SPACE, glfw.KEY_KP_ENTER):
+            if s in ("title", "intro", "chapter", "level_done", "ending"):
+                self.advance()
+            elif s == "note":
+                self.state = "play"
+            elif s == "caught":
+                self.retry()
+        elif key in (glfw.KEY_ESCAPE, glfw.KEY_P):
+            if s == "play":
+                self.state = "paused"
+            elif s == "paused":
+                self.state = "play"
+            elif s == "note":
+                self.state = "play"
+            elif key == glfw.KEY_ESCAPE and s in ("title", "ending"):
+                glfw.set_window_should_close(win, True)
+        elif key == glfw.KEY_I:
+            self.show_info = not self.show_info
+        elif key == glfw.KEY_LEFT_BRACKET:
+            self.render_scale = max(0.3, round(self.render_scale - 0.05, 2))
+            self.say(f"Render scale {self.render_scale:.2f}")
+        elif key == glfw.KEY_RIGHT_BRACKET:
+            self.render_scale = min(1.0, round(self.render_scale + 0.05, 2))
+            self.say(f"Render scale {self.render_scale:.2f}")
+        elif key == glfw.KEY_Q and s == "paused":
+            glfw.set_window_should_close(win, True)
+        elif key == glfw.KEY_R and s in ("caught", "paused"):
+            self.retry()
+        elif s == "play":
+            if key == glfw.KEY_F:
+                if self.player.battery > 0:
+                    self.player.light_on = not self.player.light_on
+            elif key == glfw.KEY_V:
+                self.camera.first_person = not self.camera.first_person
+            elif key == glfw.KEY_B:
+                self.beam_enabled = not self.beam_enabled
+                self.say("Volumetric beam " + ("ON" if self.beam_enabled else "OFF"))
+            elif key == glfw.KEY_E:
+                note = self.nearby_note()
+                if note is not None:
+                    if not note.taken:
+                        note.taken = True
+                        self.notes_read_total += 1
+                    self.note_text = note.text
+                    self.state = "note"
+
+    def advance(self):
+        """ENTER on a menu / story screen."""
+        s = self.state
+        if s == "title":
+            self.state = "intro"
+            self.run_start = self.time
+            self.rewards.clear()
+            self.notes_read_total = 0
+            self.keys_total = 0
+        elif s == "intro":
+            self.state = "chapter"
+        elif s == "chapter":
+            self.state = "play"
+            self.fade = 0.6
+            self.camera.distance = self.camera.current = 4.2
+            self.camera.pitch = -0.12
+        elif s == "level_done":
+            if self.level_index + 1 < len(LEVELS):
+                self.load_level(self.level_index + 1)
+                self.state = "chapter"
+                self.fade = 1.0
+        elif s == "ending":
+            self.load_level(0)
+            self.state = "title"
+            self.fade = 1.0
+
+    def retry(self):
+        self.load_level(self.level_index)
+        self.state = "chapter"
+        self.fade = 1.0
+
+    def say(self, text, seconds=3.5):
+        self.messages.append([text, seconds])
+        self.messages = self.messages[-3:]
+
+    def nearby_note(self):
+        p = self.player.pos
+        best, best_d = None, 2.4
+        for it in self.world.items:
+            if it.kind == "note":
+                d = math.hypot(it.pos.x - p.x, it.pos.z - p.z)
+                if d < best_d:
+                    best, best_d = it, d
+        return best
+
+    # ==================================================================
+    # flashlight
+    # ==================================================================
+    def flashlight(self):
+        """Returns (on, position, direction, inner_deg, outer_deg, range, intensity)."""
+        p = self.player
+        if self.has("lens"):
+            inner, outer, rng = 17.0, 27.0, 32.0
+        else:
+            inner, outer, rng = 12.0, 19.0, 24.0
+        intensity = 1.0
+        if p.battery < 20:                               # dying battery flickers
+            flick = math.sin(self.time * 31) * math.sin(self.time * 7.3) + math.sin(self.time * 2.1)
+            if flick > 1.1 - p.battery / 25:
+                intensity = 0.15
+            intensity *= 0.55 + p.battery / 45
+        on = False                       # the wraith carries a LANTERN (point light), no spotlight
+        if self.camera.first_person:
+            pos = self.camera.position + glm.vec3(0, -0.25, 0) - \
+                glm.vec3(-math.cos(self.camera.yaw), 0, math.sin(self.camera.yaw)) * 0.2
+        else:
+            pos = p.torch_tip
+        direction = glm.normalize(self.camera.aim_point(28.0) - pos)
+        return on, pos, direction, inner, outer, rng, intensity
+
+    def lantern_on(self):
+        return self.player.light_on and self.player.battery > 0
+
+    def creature_lit(self, c, light):
+        # the lantern's light holds the creature still when it comes close
+        if not self.lantern_on() or c.fade < 0.3:
+            return False
+        return c.distance_to(self.player.lantern_pos) < 8.0
+
+    def creature_in_beam(self, c, light):
+        """(old flashlight version, kept for reference: is c inside the spotlight cone?)"""
+        on, pos, d, inner, outer, rng, intensity = light
+        if not on or intensity < 0.3 or c.fade < 0.3:
+            return False
+        cos_outer = math.cos(math.radians(outer + 3))
+        for point in (c.chest(), c.pos + glm.vec3(0, 2.7, 0), c.pos + glm.vec3(0, 1.0, 0)):
+            v = point - pos
+            dist = glm.length(v)
+            if dist < rng * 0.9 and glm.dot(v / dist, d) > cos_outer:
+                return True
+        return False
+
+    # ==================================================================
+    # update
+    # ==================================================================
+    def update(self, dt):
+        self.time += dt
+        self.fade += (self.fade_target - self.fade) * min(1.0, dt * 1.5)
+        self.caught_flash = max(0.0, self.caught_flash - dt)
+        for m in self.messages:
+            m[1] -= dt
+        self.messages = [m for m in self.messages if m[1] > 0]
+
+        for d in self.dragons:
+            d.update(dt)
+        if self.state in ("title", "play"):
+            self.update_fires(dt)
+        s = self.state
+        if s == "title":
+            # behind the character, looking down the path towards the castle
+            p = self.player
+            self.camera.yaw = math.sin(self.time * 0.08) * 0.12
+            self.camera.pitch = 0.16
+            self.camera.distance = 5.5
+            self.camera.update(dt, p, self.world)
+            p.time += dt
+            p.parts()
+            self.particles.update(dt, self.time, p.pos, self.world)
+            return
+        if s != "play":
+            self.player.parts()
+            return
+
+        self.level_time += dt
+        win, p, w, cam = self.window, self.player, self.world, self.camera
+
+        # ---- input ------------------------------------------------------
+        if not self.selftest:
+            cam.mouse(self.mouse_dx, self.mouse_dy)
+        self.mouse_dx = self.mouse_dy = 0.0
+        fwd = right = 0.0
+        run = False
+        if not self.selftest:
+            key = lambda k: glfw.get_key(win, k) == glfw.PRESS
+            fwd = (1 if key(glfw.KEY_W) or key(glfw.KEY_UP) else 0) - (1 if key(glfw.KEY_S) or key(glfw.KEY_DOWN) else 0)
+            right = (1 if key(glfw.KEY_D) or key(glfw.KEY_RIGHT) else 0) - (1 if key(glfw.KEY_A) or key(glfw.KEY_LEFT) else 0)
+            run = key(glfw.KEY_LEFT_SHIFT) or key(glfw.KEY_RIGHT_SHIFT)
+        else:
+            fwd, right, run = getattr(self, "test_input", (0, 0, False))
+
+        p.update(dt, fwd, right, run, cam.yaw, cam.pitch, w)
+        cam.update(dt, p, w)
+        p.parts()                                       # also updates p.torch_tip
+
+        # ---- battery ------------------------------------------------------
+        if p.light_on and p.battery > 0:
+            drain = self.cfg["battery_drain"] * (0.6 if self.has("wick") else 1.0)
+            p.battery = max(0.0, p.battery - drain * dt)
+            if p.battery == 0:
+                p.light_on = False
+                self.say("Your lantern went out.")
+
+        # ---- items ----------------------------------------------------------
+        for it in w.items:
+            if it.taken or it.kind != "battery":
+                continue
+            d = math.hypot(it.pos.x - p.pos.x, it.pos.z - p.pos.z)
+            if d < 1.6:
+                it.taken = True
+                p.battery = min(100.0, p.battery + 40)
+                if not p.light_on:
+                    p.light_on = True
+                self.say("Lantern oil  +40%")
+                self.particles.emit(it.pos + glm.vec3(0, 0.3, 0), 30, (0.1, 0.1, 0.1), (0, 0.8, 0),
+                                    (0.8, 0.8, 0.8), (1.0, 0.8, 0.4, 1.0), 1.0, 0.05)
+        self.update_flames(dt)
+        if w.gate_unlocked:
+            w.gate_open = min(1.0, w.gate_open + dt * 0.35)
+            g = w.gate
+            if self.rng.random() < dt * 25:                 # pale motes rising from the open gate
+                self.particles.emit(g + glm.vec3(0, 1.5, 0.5), 1, (2, 1.5, 0.3), (0, 0.6, 0),
+                                    (0.2, 0.3, 0.2), (0.6, 0.8, 1.0, 0.8), 3.0, 0.06)
+
+        # splashes in water
+        if p.splash and self.rng.random() < dt * 20:
+            self.particles.emit(p.pos + glm.vec3(0, 0.1, 0), 3, (0.3, 0.05, 0.3), (0, 1.2, 0),
+                                (0.8, 0.5, 0.8), (0.5, 0.6, 0.6, 0.35), 0.5, 0.05, additive=False)
+
+        # ---- creatures -------------------------------------------------------
+        light = self.flashlight()
+        nearest = 99.0
+        for c in self.creatures:
+            lit = self.creature_lit(c, light)
+            c.update(dt, p, lit, w, self.rng)
+            if c.active and c.fade > 0.2:
+                d = c.distance_to(p.pos)
+                nearest = min(nearest, d)
+                if self.rng.random() < dt * 14:              # dark smoke trailing it
+                    self.particles.emit(c.pos + glm.vec3(0, 1.4, 0), 1, (0.3, 1.0, 0.3), (0, 0.3, 0),
+                                        (0.3, 0.2, 0.3), (0.0, 0.0, 0.0, 0.55 * c.fade), 2.0, 0.45,
+                                        additive=False)
+                if lit and self.rng.random() < dt * 30:      # it "burns" in the light
+                    self.particles.emit(c.chest(), 1, (0.3, 0.8, 0.3), (0, 1.0, 0), (0.6, 0.6, 0.6),
+                                        (1.0, 0.35, 0.15, 0.8), 0.8, 0.05)
+                if d < 1.3:
+                    self.state = "caught"
+                    self.caught_flash = 1.0
+                    self.capture_mouse(False)
+        self.danger = max(0.0, 1.0 - nearest / 16.0)
+        cam.shake = max(0.0, (self.danger - 0.55) * 2.0)
+
+        # ---- Adam waves when he sees your light ------------------------------
+        if self.adam is not None:
+            a = self.adam
+            a.time += dt
+            d = math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z)
+            a.wave += ((1.0 if d < 18 else 0.0) - a.wave) * min(1.0, dt * 3)
+
+        self.particles.update(dt, self.time, p.pos, w)
+
+        # ---- end of the chapter ---------------------------------------------
+        if w.passed_gate(p.pos):
+            if self.cfg["reward"]:
+                self.rewards.add(self.cfg["reward"]["id"])
+                self.state = "level_done"
+            else:
+                self.state = "ending"
+                self.end_time = self.time - self.run_start
+            self.fade = 1.0
+            self.capture_mouse(False)
+
+    # ==================================================================
+    # rendering
+    # ==================================================================
+    def set_scene_uniforms(self, sh, view, proj, cam_pos, light):
+        cfg, w = self.cfg, self.world
+        sh.use()
+        sh.set_mat4("view", view)
+        sh.set_mat4("projection", proj)
+        sh.set_vec3("viewPos", cam_pos)
+        sh.set_float("time", self.time)
+        sh.set_vec3("ambient", cfg["ambient"])
+        sh.set_vec3("ambientGround", cfg.get("ambient_ground", (0.1, 0.1, 0.1)))
+        sh.set_float("fogScale", 1.0)
+        sh.set_vec3("moon.direction", -MOON_DIR)
+        sh.set_vec3("moon.color", cfg["moon_color"])
+        sh.set_vec3("fogColor", cfg["fog_color"])
+        sh.set_float("fogDensity", cfg["fog_density"])
+        sh.set_float("beamStrength", 0.12 if self.beam_enabled else 0.0)
+
+        on, pos, d, inner, outer, rng, intensity = light
+        sh.set_int("flashlight.on", 1 if on else 0)
+        sh.set_vec3("flashlight.position", pos)
+        sh.set_vec3("flashlight.direction", d)
+        sh.set_float("flashlight.cutOff", math.cos(math.radians(inner)))
+        sh.set_float("flashlight.outerCutOff", math.cos(math.radians(outer)))
+        sh.set_vec3("flashlight.color", glm.vec3(1.0, 0.92, 0.75) * 1.6 * intensity)
+        sh.set_float("flashlight.range", rng)
+
+        # pick the 8 point lights closest to the player
+        lights = []
+        t = self.time
+        fill = 1 if self.lantern_on() else 0
+        if fill:
+            # the wraith's lantern: a warm POINT light that moves with the swinging lantern
+            f = 1.0 + 0.08 * math.sin(t * 11) * math.sin(t * 4.3)
+            lights.append((self.player.lantern_pos, (1.5 * f, 1.0 * f, 0.5 * f), 8.5))
+        for i in self.lit:
+            f = 1.0 + 0.15 * math.sin(t * 13 + i)
+            lights.append((self.flame_pos(i), (0.5 * f, 0.85 * f, 1.6 * f), 8.0))
+        for it in w.items:
+            if it.kind == "battery" and not it.taken:
+                lights.append((it.pos + glm.vec3(0, 0.3, 0), (0.15, 0.6, 0.2), 2.5))
+        for name, p in w.point_lights:
+            if name == "gate_orb":
+                f = 1.0 + 0.2 * math.sin(t * 11 + p.x) * math.sin(t * 4.1)
+                if w.gate_unlocked:
+                    lights.append((p, (0.6 * f, 0.9 * f, 1.8 * f), 13.0))
+                else:
+                    lights.append((p, (1.8 * f, 0.8 * f, 0.3 * f), 11.0))
+            elif name == "cabin":
+                f = 1.0 + 0.15 * math.sin(t * 9) * math.sin(t * 3.7)            # candle flicker
+                lights.append((p, (1.4 * f, 0.7 * f, 0.25 * f), 10.0))
+            elif name == "lamp":
+                lights.append((p, (1.5, 0.95, 0.45), 11.0))
+            elif name == "candle":
+                f = 1.0 + 0.25 * math.sin(t * 13 + p.x) * math.sin(t * 5.3)
+                lights.append((p, (1.6 * f, 0.9 * f, 0.35 * f), 5.0))
+            elif name == "fire":
+                f = 1.0 + 0.22 * math.sin(t * 9.0) * math.sin(t * 3.3 + 1.0) + 0.1 * math.sin(t * 23)
+                lights.append((p, (2.6 * f, 1.25 * f, 0.45 * f), 15.0))
+        pp = self.player.pos
+        lights[fill:] = sorted(lights[fill:], key=lambda l: glm.length(l[0] - pp))
+        lights = lights[:8]
+        sh.set_int("lanternShadow", 1 if fill and self.shadow.active else 0)
+        sh.set_int("shadowMap", SHADOW_UNIT)
+        sh.set_float("shadowFar", self.shadow.far)
+        self.shadow.bind()
+        sh.set_int("numPoints", len(lights))
+        for i, (p, c, r) in enumerate(lights):
+            sh.set_vec3(f"points[{i}].position", p)
+            sh.set_vec3(f"points[{i}].color", c)
+            sh.set_float(f"points[{i}].radius", r)
+        sh.set_int("diffuseTex", 0)
+        sh.set_int("mudTex", 1)
+        sh.set_int("snowTex", 2)
+        sh.set_int("maskTex", 3)
+        sh.set_int("unlit", 0)
+        sh.set_int("terrain", 0)
+        fade = sh is self.scene and self.state != "title" and not self.camera.first_person
+        sh.set_int("occluderFade", 1 if fade else 0)
+        sh.set_vec3("focusPos", self.player.pos + glm.vec3(0, 1.2, 0))
+        sh.set_float("alphaCutoff", 0.0)
+        sh.set_float("sway", 0.0)
+        sh.set_vec2("uvOffset", 0, 0)
+        sh.set_int("useNormalMap", 0)
+        sh.set_int("glossInAlpha", 0)
+        self._eye = glm.vec3(cam_pos)
+
+    def draw(self, mesh, model, texture, tint=(1, 1, 1), emission=(0, 0, 0), alpha=1.0,
+             uv_scale=(1, 1), spec=0.15, shininess=16.0, alpha_cutoff=0.0, sway=0.0, fog_scale=1.0):
+        """Draw one mesh with the scene shader (already in use)."""
+        sh = self.scene
+        sh.set_float("alphaCutoff", alpha_cutoff)
+        sh.set_float("sway", sway)
+        sh.set_float("fogScale", fog_scale)
+        sh.set_mat4("model", model)
+        sh.set_mat3("normalMatrix", glm.transpose(glm.inverse(glm.mat3(model))))
+        sh.set_vec3("tint", tint)
+        sh.set_vec3("emission", emission)
+        sh.set_float("alpha", alpha)
+        sh.set_vec2("uvScale", uv_scale)
+        sh.set_float("specStrength", spec)
+        sh.set_float("shininess", shininess)
+        GL.glActiveTexture(GL.GL_TEXTURE0)
+        GL.glBindTexture(GL.GL_TEXTURE_2D, texture if isinstance(texture, (int, np.integer))
+                         else self.tex[texture])
+        mesh.draw()
+
+    def draw_parts(self, parts):
+        old = self.scene._values.get("occluderFade", 0)
+        self.scene.set_int("occluderFade", 0)          # characters themselves never fade
+        for pt in parts:
+            self.draw(self.meshes[pt.mesh], pt.matrix, pt.texture, pt.tint, pt.emission, pt.alpha,
+                      fog_scale=pt.fog_scale)
+        self.scene.set_int("occluderFade", old)
+
+    def draw_world(self, minimap=False):
+        w, t = self.world, self.time
+        sh = self.scene
+        for b in w.batches:
+            if minimap and not b.on_minimap:
+                continue
+            if b.terrain:                       # the ground blends grass / mud path / snow with a mask
+                sh.set_int("terrain", 1)
+                sh.set_vec4("maskRect", w.mask_rect)
+                for unit, tex in ((1, self.tex["mud"]), (2, self.tex["snow"]), (3, w.mask_tex)):
+                    GL.glActiveTexture(GL.GL_TEXTURE0 + unit)
+                    GL.glBindTexture(GL.GL_TEXTURE_2D, tex)
+            self.draw(b.mesh, IDENTITY, b.texture, b.tint, b.emission, uv_scale=b.uv_scale,
+                      spec=b.spec, shininess=b.shininess, alpha_cutoff=b.alpha_cutoff,
+                      sway=0.0 if minimap else b.sway)
+            if b.terrain:
+                sh.set_int("terrain", 0)
+        # the gate
+        for m in w.door_matrices():
+            self.draw(w.door_mesh, m, "metal", (0.6, 0.6, 0.65), spec=0.6, shininess=48)
+        for i in self.lit:                       # soul flame cores (a glowing teardrop)
+            f = 1.0 + 0.12 * math.sin(t * 17 + i * 2)
+            m = glm.scale(glm.translate(IDENTITY, self.flame_pos(i) + glm.vec3(0, 0.08, 0)), glm.vec3(0.22, 0.46 * f, 0.22))
+            self.draw(self.meshes["sphere"], m, "white", (0, 0, 0), (1.1, 1.6, 2.4))
+        self.draw_props(w.props, minimap)
+        if not minimap:
+            # far scenery: castle, cliff, mountains - with much less fog
+            for b in w.backdrop:
+                self.draw(b.mesh, IDENTITY, b.texture, b.tint, b.emission, spec=b.spec,
+                          shininess=b.shininess, fog_scale=b.fog_scale)
+            for d in self.dragons:
+                self.draw_parts(d.parts(0.14))
+        # items
+        for it in w.items:
+            if it.kind == "note":
+                m = glm.translate(IDENTITY, it.pos + glm.vec3(0, 0.51, 0))
+                m = glm.rotate(m, it.phase, glm.vec3(0, 1, 0))
+                glow = 0.02 if it.taken else 0.09
+                self.draw(self.meshes["paper"], m, "paper", emission=(glow, glow * 0.9, glow * 0.7))
+            elif it.taken:
+                continue
+            elif it.kind == "battery":
+                m = glm.translate(IDENTITY, it.pos + glm.vec3(0, 0.1, 0))
+                m = glm.rotate(m, it.phase, glm.vec3(0, 1, 0))
+                m = glm.rotate(m, math.pi / 2, glm.vec3(0, 0, 1))
+                self.draw(self.meshes["cyl"], glm.scale(m, glm.vec3(0.18, 0.36, 0.18)), "metal", (0.3, 0.3, 0.3),
+                          spec=0.8, shininess=48)
+                glow = 0.5 + 0.3 * math.sin(t * 4 + it.phase)
+                self.draw(self.meshes["cyl"], glm.scale(glm.translate(m, glm.vec3(0, 0.12, 0)),
+                                                        glm.vec3(0.19, 0.1, 0.19)),
+                          "white", (0.1, 0.4, 0.1), (0.1 * glow, 0.8 * glow, 0.2 * glow))
+
+    def shadow_casters(self):
+        """Everything that can block the lantern's light (the ground itself is left
+        out: it is lit from close by, and its own bumps would only cause acne)."""
+        out = []
+        lp, far = self.player.lantern_pos, self.shadow.far
+        for ch in self.world.shadow_chunks:             # only the map tiles the light can reach
+            if ch.distance_to(lp) < far:
+                out.append((ch.mesh, IDENTITY, ch.texture, ch.alpha_cutoff, ch.sway, (1, 1),
+                            (ch.lo + ch.hi) * 0.5, glm.length(ch.hi - ch.lo) * 0.5))
+        for p in self.world.props:
+            if glm.length(p.centre - lp) < far + p.radius:
+                for mesh, mat in p.model.parts:
+                    out.append((mesh, p.matrix, mat.albedo, 0.0, 0.0, (1, 1), p.centre, p.radius))
+        for m in self.world.door_matrices():
+            if glm.length(glm.vec3(m[3]) - lp) < far + 4.0:
+                out.append((self.world.door_mesh, m, "metal", 0.0, 0.0, (1, 1), glm.vec3(m[3]), 4.0))
+
+        def add_parts(parts, skip_near=0.0):
+            for pt in parts:
+                d = glm.length(glm.vec3(pt.matrix[3]) - lp)
+                if skip_near < d < far + 1.5 and pt.alpha > 0.5:
+                    out.append((self.meshes[pt.mesh], pt.matrix, pt.texture, 0.0, 0.0, (1, 1),
+                                glm.vec3(pt.matrix[3]), 1.0))
+        if not self.camera.first_person or self.state == "title":
+            add_parts(self.player_parts, skip_near=0.25)  # the wraith - but not the lantern itself
+        if self.adam is not None:
+            add_parts(self.adam.parts())
+        for c in self.creatures:
+            if c.active and c.fade > 0.5:
+                add_parts(c.parts())
+        return out
+
+    def draw_props(self, props, minimap=False):
+        """Imported models: textures with NORMAL MAPS and gloss maps."""
+        if not props:
+            return
+        sh = self.scene
+        far = 3.2 / max(self.cfg["fog_density"], 1e-3)          # past this, the fog hides everything
+        eye = self._eye
+        sh.set_int("glossInAlpha", 1)
+        sh.set_int("normalTex", 5)
+        for p in props:
+            if minimap and p.fog_scale < 1.0:
+                continue
+            if not minimap and glm.length(p.centre - eye) > far / p.fog_scale + p.radius:
+                continue
+            for mesh, mat in p.model.parts:
+                sh.set_int("useNormalMap", 1 if mat.normal and not minimap else 0)
+                if mat.normal:
+                    GL.glActiveTexture(GL.GL_TEXTURE5)
+                    GL.glBindTexture(GL.GL_TEXTURE_2D, mat.normal)
+                tint = (mat.tint[0] * p.tint[0], mat.tint[1] * p.tint[1], mat.tint[2] * p.tint[2])
+                self.draw(mesh, p.matrix, mat.albedo, tint, spec=0.35, shininess=24, fog_scale=p.fog_scale)
+        sh.set_int("glossInAlpha", 0)
+        sh.set_int("useNormalMap", 0)
+
+    def render_scene(self, view, proj, cam_pos, light, aspect):
+        # ---- sky (drawn first, behind everything) --------------------------
+        GL.glDepthMask(GL.GL_FALSE)
+        GL.glDepthFunc(GL.GL_LEQUAL)
+        sk = self.sky
+        self.set_scene_uniforms(sk, glm.mat4(glm.mat3(view)), proj, cam_pos, light)
+        sk.set_vec3("cameraPos", cam_pos)
+        sk.set_float("skyVisibility", self.cfg["sky_visibility"])
+        sk.set_int("skyTex", 0)
+        GL.glActiveTexture(GL.GL_TEXTURE0)
+        GL.glBindTexture(GL.GL_TEXTURE_2D, self.tex["sky_overcast"])
+        self.sky_mesh.draw()
+        GL.glDepthMask(GL.GL_TRUE)
+        GL.glDepthFunc(GL.GL_LESS)
+
+        # ---- solid objects ----------------------------------------------------
+        self.set_scene_uniforms(self.scene, view, proj, cam_pos, light)
+        self.draw_world()
+        if not self.camera.first_person or self.state == "title":
+            self.draw_parts(self.player_parts)
+        if self.adam is not None:
+            self.draw_parts(self.adam.parts())
+
+        # ---- see-through objects (BLENDING) -----------------------------------
+        GL.glEnable(GL.GL_BLEND)
+        GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
+        w = self.world
+        if w.water is not None:
+            self.scene.set_vec2("uvOffset", self.time * 0.012, self.time * 0.007)
+            self.draw(w.water, IDENTITY, "water", (1.3, 1.6, 1.5), emission=(0.01, 0.025, 0.025),
+                      alpha=0.82, spec=1.2, shininess=96)
+            self.scene.set_vec2("uvOffset", 0, 0)
+        for c in self.creatures:
+            if c.active and c.fade > 0.01:
+                self.draw_parts(c.parts())
+        GL.glDisable(GL.GL_BLEND)
+
+        # ---- particles ----------------------------------------------------------
+        ps = self.pshader
+        ps.use()
+        ps.set_mat4("view", view)
+        ps.set_mat4("projection", proj)
+        ps.set_vec3("viewPos", cam_pos)
+        ps.set_vec3("fogColor", self.cfg["fog_color"])
+        ps.set_float("fogDensity", self.cfg["fog_density"])
+        ps.set_int("particleTex", 0)
+        inv = glm.inverse(view)
+        right = glm.vec3(inv[0])
+        up = glm.vec3(inv[1])
+        halos = []
+        t = self.time
+        if self.lantern_on():
+            halos.append((tuple(self.player.lantern_pos), 0.9 + 0.05 * math.sin(t * 11), (1.0, 0.75, 0.4, 0.5)))
+        for name, p in self.world.point_lights:
+            if name == "lamp":
+                halos.append((tuple(p), 1.5, (1.0, 0.72, 0.4, 0.45)))
+            elif name == "candle":
+                halos.append((tuple(p), 0.7 + 0.05 * math.sin(t * 13), (1.0, 0.65, 0.3, 0.55)))
+            elif name == "fire":
+                halos.append((tuple(p), 2.6 + 0.2 * math.sin(t * 9), (1.0, 0.55, 0.2, 0.4)))
+            elif name == "cabin":
+                halos.append((tuple(p + glm.vec3(0, 0, 1.1)), 1.6, (1.0, 0.6, 0.3, 0.4)))
+            elif name == "gate_orb":
+                col = (0.55, 0.75, 1.0, 0.5) if self.world.gate_unlocked else (1.0, 0.5, 0.2, 0.45)
+                halos.append((tuple(p), 1.6, col))
+        for i in self.lit:
+            halos.append((tuple(self.flame_pos(i)), 1.3, (0.5, 0.75, 1.0, 0.55)))
+        self.particles.draw(ps, self.tex["glow"], self.tex["smoke"], right, up, self.time, halos)
+
+    def render_minimap(self, fbw, fbh, scale):
+        """A second VIEWPORT in the top-right corner, looking straight down with
+        an ORTHOGRAPHIC projection.  The scissor test limits glClear to that square."""
+        size = int(200 * scale)
+        x0, y0 = fbw - size - int(18 * scale), fbh - size - int(18 * scale)
+        GL.glEnable(GL.GL_SCISSOR_TEST)
+        GL.glScissor(x0, y0, size, size)
+        GL.glViewport(x0, y0, size, size)
+        GL.glClearColor(0.02, 0.03, 0.03, 1.0)
+        GL.glClear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT)
+
+        p, cam, w = self.player, self.camera, self.world
+        R = 32.0
+        proj = glm.ortho(-R, R, -R, R, 1.0, 400.0)
+        up = glm.vec3(math.sin(cam.yaw), 0, math.cos(cam.yaw))          # "forward" is up on the map
+        view = glm.lookAt(p.pos + glm.vec3(0, 150, 0), p.pos, up)
+        sh = self.scene
+        self.set_scene_uniforms(sh, view, proj, p.pos + glm.vec3(0, 150, 0), self.flashlight())
+        sh.set_int("unlit", 1)
+        sh.set_int("occluderFade", 0)
+        sh.set_float("unlitBrightness", 0.7)
+        self.draw_world(minimap=True)
+
+        GL.glDisable(GL.GL_DEPTH_TEST)                                     # markers on top
+        sh.set_float("unlitBrightness", 0.0)
+        top = glm.vec3(0, 40, 0)
+        for i in self.lit:
+            pulse = 0.7 + 0.3 * math.sin(self.time * 4)
+            # flames outside the map are pinned to its edge, pointing the way
+            fp = w.sticks[i]
+            off = glm.vec3(fp.x - p.pos.x, 0, fp.z - p.pos.z)
+            d = max(glm.length(off), 1e-3)
+            pos = p.pos + (off / d * R * 0.88 if d > R * 0.88 else off)
+            self.draw(self.meshes["sphere"], glm.scale(glm.translate(IDENTITY, pos + top), glm.vec3(2.6)),
+                      "white", emission=(0.5 * pulse, 0.8 * pulse, 1.4 * pulse))
+        for it in w.items:
+            if it.kind == "note" and not it.taken:
+                self.draw(self.meshes["box"], glm.scale(glm.translate(IDENTITY, it.pos + top), glm.vec3(1.2)),
+                          "white", emission=(0.8, 0.75, 0.6))
+        gate_col = (0.4, 0.7, 1.0) if w.gate_unlocked else (0.7, 0.15, 0.1)
+        self.draw(self.meshes["box"], glm.scale(glm.translate(IDENTITY, w.gate + top), glm.vec3(5.5, 1, 1.5)),
+                  "white", emission=gate_col)
+        arrow = glm.translate(IDENTITY, p.pos + top)
+        arrow = glm.rotate(arrow, p.yaw, glm.vec3(0, 1, 0))
+        arrow = glm.rotate(arrow, math.pi / 2, glm.vec3(1, 0, 0))           # cone points forward
+        arrow = glm.translate(arrow, glm.vec3(0, -1.2, 0))
+        self.draw(self.meshes["cone"], glm.scale(arrow, glm.vec3(2.0, 3.2, 2.0)), "white",
+                  emission=(1.0, 0.25, 0.15))
+        GL.glEnable(GL.GL_DEPTH_TEST)
+        GL.glDisable(GL.GL_SCISSOR_TEST)
+        sh.set_int("unlit", 0)
+        return x0, y0, size
+
+    def render(self):
+        fbw, fbh = glfw.get_framebuffer_size(self.window)
+        ww, _ = glfw.get_window_size(self.window)
+        scale = fbw / max(1, ww)
+        if fbw == 0 or fbh == 0:
+            return
+        # 0) shadow pass: the lantern's cube map of distances
+        self.player_parts = self.player.parts()          # also moves the lantern to this frame's swing
+        if self.lantern_on():
+            self.shadow.render(self.player.lantern_pos, self.shadow_casters(), self.tex, self.time)
+        else:
+            self.shadow.active = False
+
+        # 1) the 3D scene goes into an off-screen texture (smaller than the window = faster)
+        self.post.resize(fbw * self.render_scale, fbh * self.render_scale)
+        self.post.begin()
+        fog = self.cfg["fog_color"]
+        GL.glClearColor(fog[0], fog[1], fog[2], 1.0)
+        GL.glClear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT)
+        GL.glEnable(GL.GL_DEPTH_TEST)
+
+        aspect = fbw / fbh
+        cam = self.camera
+        light = self.flashlight()
+        if self.state == "title":
+            light = (False, self.player.torch_tip, self.player.forward(), 12, 19, 24, 1.0)
+        self.render_scene(cam.view_matrix(), cam.projection(aspect), cam.position, light, aspect)
+
+        # 2) colour grading, vignette, film grain -> onto the screen
+        self.post.end(fbw, fbh, self.time, self.cfg["look"])
+
+        # 3) minimap and HUD on top, at full resolution, not graded
+        minimap = None
+        if self.state in ("play", "note", "paused"):
+            minimap = self.render_minimap(fbw, fbh, scale)
+        self.render_hud(fbw, fbh, scale, minimap)
+
+    # ==================================================================
+    # HUD + menus
+    # ==================================================================
+    def render_hud(self, W, H, sc, minimap):
+        h = self.hud
+        h.begin(W, H, sc)
+        s = self.state
+        cfg = self.cfg
+        if self.show_info:
+            iw, ih = self.post.size
+            h.text(f"{self.fps:.0f} FPS   python {self.cpu_ms:.1f} ms   3D at {iw}x{ih} "
+                   f"(scale {self.render_scale:.2f}, [ and ] to change)", 12 * sc, H / 2, 14, (1, 1, 0.6, 0.95))
+
+        if s in ("play", "note", "paused"):
+            p = self.player
+            # danger: red heartbeat around the screen edges
+            if getattr(self, "danger", 0) > 0:
+                beat = 0.6 + 0.4 * abs(math.sin(self.time * (3 + 5 * self.danger)))
+                h.fullscreen("vignette", (0.6, 0.0, 0.0, self.danger * beat))
+            pad = 24 * sc
+            # chapter + keys (top left)
+            h.text(f"{cfg['name']}  -  {cfg['subtitle']}", pad, H - pad - 22 * sc, 15,
+                   (0.85, 0.85, 0.85, 0.85))
+            need = self.flames_needed
+            ix = pad
+            for i in range(need):
+                got = i < self.flames_taken
+                col = (0.55, 0.8, 1.0, 1.0) if got else (0.4, 0.4, 0.45, 0.45)
+                h.image(self.tex["glow"], ix - 6 * sc, H - pad - 70 * sc, 30 * sc, 44 * sc, col)
+                h.image(self.tex["glow"], ix + 1 * sc, H - pad - 64 * sc, 16 * sc, 24 * sc,
+                        (1, 1, 1, 0.9) if got else (0.6, 0.6, 0.6, 0.3))
+                ix += 28 * sc
+            h.text("SOUL FLAMES", ix + 8 * sc, H - pad - 60 * sc, 15, (0.7, 0.85, 1.0, 0.9))
+            # flashlight battery (bottom left)
+            bw, bh = 220 * sc, 20 * sc
+            bx, by = pad, pad + 26 * sc
+            b = p.battery / 100
+            col = (0.35, 0.9, 0.4, 0.9) if b > 0.4 else (0.95, 0.8, 0.25, 0.9) if b > 0.2 else (0.95, 0.25, 0.2, 0.95)
+            h.rect(bx, by, bw, bh, (0, 0, 0, 0.5))
+            h.rect(bx + 3 * sc, by + 3 * sc, (bw - 6 * sc) * b, bh - 6 * sc, col)
+            h.frame(bx, by, bw, bh, (0.8, 0.8, 0.8, 0.7), max(1, int(2 * sc)))
+            h.rect(bx + bw, by + 5 * sc, 6 * sc, bh - 10 * sc, (0.8, 0.8, 0.8, 0.7))
+            state = "ON" if (p.light_on and p.battery > 0) else "OFF"
+            h.text(f"LANTERN {state}  {int(p.battery)}%", bx, by + bh + 6 * sc, 13, (0.9, 0.9, 0.9, 0.85))
+            h.rect(bx, pad, bw * p.stamina / 100, 5 * sc, (0.7, 0.75, 0.9, 0.6))   # stamina
+            # crosshair
+            h.rect(W / 2 - 2 * sc, H / 2 - 2 * sc, 4 * sc, 4 * sc, (1, 1, 1, 0.35))
+            # minimap frame + label
+            if minimap:
+                x0, y0, size = minimap
+                h.frame(x0, y0, size, size, (0.75, 0.7, 0.6, 0.8), max(1, int(2 * sc)))
+                h.text("MAP", x0 + size / 2, y0 - 22 * sc, 12,
+                       (0.8, 0.8, 0.8, 0.7), anchor="center")
+            # prompts + messages
+            if s == "play" and self.nearby_note() is not None:
+                h.text("Press  E  to read", W / 2, H * 0.28, 20, (1, 0.95, 0.8, 0.95), anchor="center")
+            y = H * 0.78
+            for text, left in self.messages:
+                a = min(1.0, left)
+                h.text(text, W / 2, y, 20, (1.0, 0.95, 0.85, a), anchor="center", kind="note")
+                y -= 34 * sc
+            if self.level_time < 6 and s == "play":
+                a = min(1.0, 6 - self.level_time)
+                h.text(cfg["objective"], W / 2, H * 0.16, 18, (0.95, 0.9, 0.8, a), anchor="center", kind="note")
+
+        if s == "note":
+            pw, ph_ = min(W * 0.62, 760 * sc), min(H * 0.7, 560 * sc)
+            px, py = (W - pw) / 2, (H - ph_) / 2
+            h.rect(0, 0, W, H, (0, 0, 0, 0.55))
+            h.image(self.tex["paper"], px, py, pw, ph_, (1, 1, 1, 1))
+            h.rect(px, py, pw, ph_, (0.95, 0.9, 0.78, 0.82))                 # faded paper
+            tw, th = h.text_size(self.note_text, 22, "note", wrap=46)
+            h.text(self.note_text, W / 2, py + ph_ / 2 - th / 2, 22, (0.15, 0.1, 0.08, 1), kind="note",
+                   anchor="center", wrap=46, shadow=False)
+            h.text("ENTER to close", W / 2, py + 14 * sc, 14, (0.3, 0.25, 0.2, 0.9), anchor="center", shadow=False)
+
+        elif s == "paused":
+            h.rect(0, 0, W, H, (0, 0, 0, 0.6))
+            h.text("PAUSED", W / 2, H * 0.6, 64, (0.75, 0.1, 0.08, 1), kind="title", anchor="center")
+            h.text("ESC  resume        R  restart chapter        Q  quit", W / 2, H * 0.45, 18,
+                   (0.9, 0.9, 0.9, 0.9), anchor="center")
+            h.text("F flashlight   E read   V camera   B beam   SHIFT run   SCROLL zoom", W / 2, H * 0.38, 15,
+                   (0.7, 0.7, 0.7, 0.9), anchor="center")
+
+        elif s == "title":
+            h.rect(0, 0, W, H, (0, 0, 0, 0.25))
+            flick = 0.85 + 0.15 * math.sin(self.time * 13) * math.sin(self.time * 3.1)
+            h.text(TITLE, W / 2, H * 0.6, 92, (0.72 * flick, 0.08, 0.06, 1), kind="title", anchor="center")
+            h.text("a short horror story in three chapters", W / 2, H * 0.53, 20, (0.8, 0.8, 0.8, 0.85),
+                   kind="note", anchor="center")
+            a = 0.5 + 0.5 * math.sin(self.time * 3)
+            h.text("Press ENTER to begin", W / 2, H * 0.3, 24, (1, 1, 1, a), anchor="center")
+            h.text("ESC to quit", W / 2, H * 0.25, 14, (0.7, 0.7, 0.7, 0.7), anchor="center")
+
+        elif s == "intro":
+            h.rect(0, 0, W, H, (0, 0, 0, 0.88))
+            h.text(INTRO, W / 2, H * 0.32, 22, (0.9, 0.88, 0.82, 1), kind="note", anchor="center",
+                   wrap=58, align="center")
+            h.text("ENTER", W / 2, H * 0.12, 16, (0.7, 0.7, 0.7, 0.5 + 0.5 * math.sin(self.time * 3)),
+                   anchor="center")
+
+        elif s == "chapter":
+            h.rect(0, 0, W, H, (0, 0, 0, 0.78))
+            h.text(cfg["name"], W / 2, H * 0.62, 40, (0.75, 0.1, 0.08, 1), kind="title", anchor="center")
+            h.text(cfg["subtitle"], W / 2, H * 0.52, 56, (0.9, 0.88, 0.82, 1), kind="title", anchor="center")
+            h.text(cfg["objective"], W / 2, H * 0.4, 22, (0.9, 0.9, 0.9, 1), kind="note", anchor="center")
+            h.text(cfg["hint"], W / 2, H * 0.34, 16, (0.75, 0.75, 0.75, 1), anchor="center")
+            if self.rewards:
+                names = {"wick": "Everburning Wick (oil lasts longer)", "lens": "Old Lantern Lens (wider beam)",
+                         "map": "Ranger's Map (keys on minimap)"}
+                h.text("Carrying:  " + "   +   ".join(names.get(r, r) for r in sorted(self.rewards)), W / 2, H * 0.27,
+                       15, (1.0, 0.85, 0.5, 0.9), anchor="center")
+            h.text("Press ENTER", W / 2, H * 0.15, 18, (1, 1, 1, 0.5 + 0.5 * math.sin(self.time * 3)),
+                   anchor="center")
+
+        elif s == "level_done":
+            r = cfg["reward"]
+            h.rect(0, 0, W, H, (0, 0, 0, 0.8))
+            h.text(f"{cfg['name']} complete", W / 2, H * 0.68, 30, (0.85, 0.85, 0.85, 1), kind="title",
+                   anchor="center")
+            h.text(r["title"], W / 2, H * 0.55, 54, (1.0, 0.8, 0.35, 1), kind="title", anchor="center")
+            h.text(r["text"], W / 2, H * 0.4, 20, (0.92, 0.9, 0.85, 1), kind="note", anchor="center",
+                   align="center")
+            h.text(f"Time: {int(self.level_time // 60)}:{int(self.level_time % 60):02d}", W / 2, H * 0.3, 16,
+                   (0.7, 0.7, 0.7, 1), anchor="center")
+            h.text("Press ENTER to go deeper", W / 2, H * 0.15, 18,
+                   (1, 1, 1, 0.5 + 0.5 * math.sin(self.time * 3)), anchor="center")
+
+        elif s == "caught":
+            h.rect(0, 0, W, H, (0.25 + 0.6 * self.caught_flash, 0, 0, 0.75))
+            h.text("IT FOUND YOU", W / 2, H * 0.55, 96, (0.85, 0.08, 0.05, 1), kind="title", anchor="center")
+            h.text("Press ENTER to try this chapter again", W / 2, H * 0.38, 20, (0.9, 0.9, 0.9, 1),
+                   anchor="center")
+
+        elif s == "ending":
+            h.rect(0, 0, W, H, (0, 0, 0, 0.85))
+            h.text("The curse is broken.", W / 2, H * 0.72, 60, (0.7, 0.85, 1.0, 1), kind="title", anchor="center")
+            h.text(ENDING, W / 2, H * 0.42, 21, (0.9, 0.88, 0.82, 1), kind="note", anchor="center",
+                   wrap=60, align="center")
+            t = self.end_time
+            h.text(f"Total time {int(t // 60)}:{int(t % 60):02d}",
+                   W / 2, H * 0.28, 17, (0.75, 0.75, 0.75, 1), anchor="center")
+            h.text("THE END", W / 2, H * 0.16, 40, (0.75, 0.1, 0.08, 1), kind="title", anchor="center")
+
+        if self.fade > 0.01:
+            h.rect(0, 0, W, H, (0, 0, 0, self.fade))
+        h.end()
+
+    # ==================================================================
+    def frame(self, dt):
+        import time as _t
+        t0 = _t.perf_counter()
+        self.capture_mouse(self.state == "play" and not self.selftest)
+        self.update(min(dt, 0.05))
+        self.render()
+        self.cpu_ms = self.cpu_ms * 0.9 + (_t.perf_counter() - t0) * 1000 * 0.1
+        self._fps_frames += 1
+        self._fps_time += dt
+        if self._fps_time >= 0.5:
+            self.fps = self._fps_frames / self._fps_time
+            self._fps_frames, self._fps_time = 0, 0.0
+
+    def screenshot(self, path):
+        from PIL import Image
+        w, h = glfw.get_framebuffer_size(self.window)
+        GL.glPixelStorei(GL.GL_PACK_ALIGNMENT, 1)
+        data = GL.glReadPixels(0, 0, w, h, GL.GL_RGB, GL.GL_UNSIGNED_BYTE)
+        img = np.frombuffer(data, dtype=np.uint8).reshape(h, w, 3)
+        Image.fromarray(np.flipud(img).copy()).save(path)
+
+
+# ======================================================================
+def run():
+    window = create_window(1280, 720, "The Hollow Woods")
+    game = Game(window)
+    last = glfw.get_time()
+    while not glfw.window_should_close(window):
+        now = glfw.get_time()
+        dt, last = now - last, now
+        game.frame(dt)
+        glfw.swap_buffers(window)
+        glfw.poll_events()
+    glfw.terminate()
+
+
+if __name__ == "__main__":
+    if "--selftest" in sys.argv:
+        import selftest
+        selftest.main()
+    else:
+        run()

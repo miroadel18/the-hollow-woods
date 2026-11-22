@@ -1,0 +1,5 @@
+PyOpenGL
+glfw
+PyGLM
+numpy
+pillow

@@ -1,0 +1,11 @@
+Model Information:
+* title:	Good Ol' Well
+* source:	https://sketchfab.com/3d-models/good-ol-well-9eadcb31e4b445c8978e791fcce548fe
+* author:	mikelkel2 (https://sketchfab.com/mikelkel2)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Good Ol' Well" (https://sketchfab.com/3d-models/good-ol-well-9eadcb31e4b445c8978e791fcce548fe) by mikelkel2 (https://sketchfab.com/mikelkel2) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
