@@ -99,8 +99,13 @@ class Game:
             "skirt": M.Mesh(M.cylinder(0.3, 0.2, 1.0, 18, caps=False)),
             "torso": M.Mesh(M.cylinder(0.42, 0.5, 1.0, 16)),
             # dragon wings (flat polygons)
-            "wing_in": M.Mesh(M.flat_poly([(0, 0.9), (1, 0.55), (1, -1.5), (0, -1.1)])),
-            "wing_out": M.Mesh(M.flat_poly([(0, 0.55), (1, 0.15), (0.55, -1.2), (0, -1.5)])),
+            # inner membrane: from the shoulder out to the wrist and back to the hip
+            "wing_in": M.Mesh(M.flat_poly([(0, 0.6), (1, 0.45), (1, -0.6), (0.8, -1.3), (0.55, -1.55),
+                                           (0.3, -1.95), (0, -2.4)])),
+            # outer membrane: between the finger bones, with a ragged scalloped trailing edge
+            "wing_out": M.Mesh(M.flat_poly([(0, 0.45), (0.55, 0.38), (1, 0.15), (0.92, -0.25), (0.78, -0.42),
+                                            (0.7, -0.85), (0.52, -0.95), (0.42, -1.35), (0.25, -1.3),
+                                            (0.12, -1.55), (0, -1.0)])),
         }
         self.post = PostFX()
         self.shadow = LanternShadow(size=1024, far=8.5)
@@ -652,8 +657,9 @@ class Game:
                 if not p.light_on:
                     p.light_on = True
                 self.say("Lantern oil  +40%")
+                self.sound("chime", 0.4)
                 self.particles.emit(it.pos + glm.vec3(0, 0.3, 0), 30, (0.1, 0.1, 0.1), (0, 0.8, 0),
-                                    (0.8, 0.8, 0.8), (1.0, 0.8, 0.4, 1.0), 1.0, 0.05)
+                                    (0.8, 0.8, 0.8), (1.0, 0.65, 0.2, 1.0), 1.0, 0.05)
         self.update_flames(dt)
         if w.gate_unlocked:
             w.gate_open = min(1.0, w.gate_open + dt * 0.35)
@@ -768,8 +774,9 @@ class Game:
             f = 1.0 + 0.15 * math.sin(t * 13 + i)
             lights.append((self.flame_pos(i), (0.5 * f, 0.85 * f, 1.6 * f), 8.0))
         for it in w.items:
-            if it.kind == "battery" and not it.taken:
-                lights.append((it.pos + glm.vec3(0, 0.3, 0), (0.15, 0.6, 0.2), 2.5))
+            if it.kind == "battery" and not it.taken:                    # the oil flask's warm glow
+                f = 1.0 + 0.15 * math.sin(t * 3.1 + it.phase)
+                lights.append((it.pos + glm.vec3(0, 0.35, 0), (1.3 * f, 0.62 * f, 0.16 * f), 3.8))
         for name, p in w.point_lights:
             if name == "gate_orb":
                 f = 1.0 + 0.2 * math.sin(t * 11 + p.x) * math.sin(t * 4.1)
@@ -873,14 +880,16 @@ class Game:
             f = 1.0 + 0.12 * math.sin(t * 17 + i * 2)
             m = glm.scale(glm.translate(IDENTITY, self.flame_pos(i) + glm.vec3(0, 0.08, 0)), glm.vec3(0.22, 0.46 * f, 0.22))
             self.draw(self.meshes["sphere"], m, "white", (0, 0, 0), (1.1, 1.6, 2.4))
-        self.draw_props(w.props, minimap)
+        if not minimap:                          # far too small to see on the map
+            self.draw_props(w.props)
         if not minimap:
             # far scenery: castle, cliff, mountains - with much less fog
             for b in w.backdrop:
                 self.draw(b.mesh, IDENTITY, b.texture, b.tint, b.emission, spec=b.spec,
                           shininess=b.shininess, fog_scale=b.fog_scale)
             for d in self.dragons:
-                self.draw_parts(d.parts(0.14))
+                if self.in_view(d.pos, 20.0):            # skip dragons behind the camera
+                    self.draw_parts(d.parts(0.14))
             self.draw_parts(self.scares.swoop_parts())
             # dead lamps: a dark pane over the glowing glass
             for name, p in w.point_lights:
@@ -900,15 +909,22 @@ class Game:
             elif it.taken:
                 continue
             elif it.kind == "battery":
-                m = glm.translate(IDENTITY, it.pos + glm.vec3(0, 0.1, 0))
-                m = glm.rotate(m, it.phase, glm.vec3(0, 1, 0))
-                m = glm.rotate(m, math.pi / 2, glm.vec3(0, 0, 1))
-                self.draw(self.meshes["cyl"], glm.scale(m, glm.vec3(0.18, 0.36, 0.18)), "metal", (0.3, 0.3, 0.3),
-                          spec=0.8, shininess=48)
-                glow = 0.5 + 0.3 * math.sin(t * 4 + it.phase)
-                self.draw(self.meshes["cyl"], glm.scale(glm.translate(m, glm.vec3(0, 0.12, 0)),
-                                                        glm.vec3(0.19, 0.1, 0.19)),
-                          "white", (0.1, 0.4, 0.1), (0.1 * glow, 0.8 * glow, 0.2 * glow))
+                # LANTERN OIL: an old round glass flask full of glowing amber oil, a rusty iron
+                # collar, a cork, and a leather strap round its belly.  It turns slowly.
+                m = glm.translate(IDENTITY, it.pos + glm.vec3(0, 0.02, 0))
+                m = glm.rotate(m, it.phase + t * 0.4, glm.vec3(0, 1, 0))
+                m = glm.rotate(m, 0.12, glm.vec3(1, 0, 0))                        # leaning a little
+                glow = 0.85 + 0.2 * math.sin(t * 3.1 + it.phase)
+                self.draw(self.meshes["sphere"], glm.scale(glm.translate(m, glm.vec3(0, 0.25, 0)), glm.vec3(0.42, 0.46, 0.42)),
+                          "white", (0.3, 0.15, 0.04), (1.7 * glow, 0.8 * glow, 0.17 * glow), spec=1.2, shininess=80)
+                self.draw(self.meshes["cyl"], glm.scale(glm.translate(m, glm.vec3(0, 0.22, 0)), glm.vec3(0.44, 0.07, 0.44)),
+                          "wool", (0.26, 0.16, 0.09), spec=0.1)                    # leather strap
+                self.draw(self.meshes["cyl"], glm.scale(glm.translate(m, glm.vec3(0, 0.44, 0)), glm.vec3(0.13, 0.16, 0.13)),
+                          "white", (0.25, 0.13, 0.04), (0.9 * glow, 0.42 * glow, 0.09 * glow), spec=1.0, shininess=64)  # neck
+                self.draw(self.meshes["cyl"], glm.scale(glm.translate(m, glm.vec3(0, 0.55, 0)), glm.vec3(0.19, 0.06, 0.19)),
+                          "metal", (0.4, 0.24, 0.14), spec=0.4, shininess=24)      # rusty iron collar
+                self.draw(self.meshes["cyl"], glm.scale(glm.translate(m, glm.vec3(0, 0.6, 0)), glm.vec3(0.11, 0.1, 0.11)),
+                          "old_wood", (0.55, 0.4, 0.28))                            # cork
 
     def shadow_casters(self):
         """Everything that can block the lantern's light (the ground itself is left
@@ -945,6 +961,17 @@ class Game:
             if c.active and c.fade > 0.5:
                 add_parts(c.parts())
         return out
+
+    def in_view(self, p, radius):
+        """Rough test: is a sphere (p, radius) in front of the camera, inside its field of view?"""
+        cam = self.camera
+        to = p - cam.position
+        d = glm.length(to)
+        if d < radius:
+            return True
+        fwd = cam.compute_front()
+        # the screen is wider than it is tall: allow ~65 degrees from the centre, plus the radius
+        return glm.dot(to / d, fwd) > math.cos(math.radians(65) + math.asin(min(1.0, radius / d)))
 
     def draw_swoop_shadow(self):
         """PLANAR PROJECTED SHADOW of the swooping dragon: its parts drawn again through
@@ -1234,17 +1261,20 @@ class Game:
                         (1, 1, 1, 0.9) if got else (0.6, 0.6, 0.6, 0.3))
                 ix += 28 * sc
             h.text("SOUL FLAMES", ix + 8 * sc, H - pad - 60 * sc, 15, (0.7, 0.85, 1.0, 0.9))
-            # flashlight battery (bottom left)
-            bw, bh = 220 * sc, 20 * sc
+            # lantern OIL (bottom left): a thin amber bar that dims and flickers red when low
+            bw, bh = 220 * sc, 12 * sc
             bx, by = pad, pad + 26 * sc
             b = p.battery / 100
-            col = (0.35, 0.9, 0.4, 0.9) if b > 0.4 else (0.95, 0.8, 0.25, 0.9) if b > 0.2 else (0.95, 0.25, 0.2, 0.95)
-            h.rect(bx, by, bw, bh, (0, 0, 0, 0.5))
-            h.rect(bx + 3 * sc, by + 3 * sc, (bw - 6 * sc) * b, bh - 6 * sc, col)
-            h.frame(bx, by, bw, bh, (0.8, 0.8, 0.8, 0.7), max(1, int(2 * sc)))
-            h.rect(bx + bw, by + 5 * sc, 6 * sc, bh - 10 * sc, (0.8, 0.8, 0.8, 0.7))
-            state = "ON" if (p.light_on and p.battery > 0) else "OFF"
-            h.text(f"LANTERN {state}  {int(p.battery)}%", bx, by + bh + 6 * sc, 13, (0.9, 0.9, 0.9, 0.85))
+            if b > 0.3:
+                col = (1.0, 0.68, 0.22, 0.9)
+            else:
+                flick = 0.6 + 0.4 * abs(math.sin(self.time * 6))
+                col = (0.95, 0.3, 0.12, 0.95 * flick)
+            h.rect(bx, by, bw, bh, (0.05, 0.03, 0.01, 0.55))
+            h.rect(bx + 2 * sc, by + 2 * sc, (bw - 4 * sc) * b, bh - 4 * sc, col)
+            h.frame(bx, by, bw, bh, (0.75, 0.6, 0.4, 0.55), max(1, int(1 * sc)))
+            state = "lit" if (p.light_on and p.battery > 0) else "dark"
+            h.text(f"LANTERN OIL  {int(p.battery)}%   ({state})", bx, by + bh + 6 * sc, 13, (0.95, 0.85, 0.7, 0.85))
             h.rect(bx, pad, bw * p.stamina / 100, 5 * sc, (0.7, 0.75, 0.9, 0.6))   # stamina
             # crosshair
             h.rect(W / 2 - 2 * sc, H / 2 - 2 * sc, 4 * sc, 4 * sc, (1, 1, 1, 0.35))
@@ -1378,12 +1408,19 @@ def run():
     window = create_window(1280, 720, "The Hollow Woods")
     game = Game(window)
     last = glfw.get_time()
+    recent = []
     while not glfw.window_should_close(window):
         now = glfw.get_time()
-        dt, last = now - last, now
+        raw, last = now - last, now
+        # FRAME-TIME SMOOTHING: the screen shows a new picture at a steady rate, but the
+        # measured time between frames jitters (4 ms, then 13 ms...).  Moving by the raw
+        # time gives uneven steps = visible stutter.  Use the average of the last 8 frames
+        # (a real hitch over 0.1 s still goes through at once).
+        recent = (recent + [min(raw, 0.1)])[-8:]
+        dt = raw if raw > 0.1 else sum(recent) / len(recent)
+        glfw.poll_events()                      # read the keys right before using them
         game.frame(dt)
         glfw.swap_buffers(window)
-        glfw.poll_events()
     glfw.terminate()
 
 
