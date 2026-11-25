@@ -69,7 +69,7 @@ void main()
     }
 
     if (unlit == 1) {
-        FragColor = vec4(base * unlitBrightness + emission, 1.0);
+        FragColor = vec4(base * unlitBrightness + emission, alpha);
         return;
     }
 

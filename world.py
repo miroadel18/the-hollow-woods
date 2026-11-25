@@ -287,7 +287,7 @@ class World:
         m = glm.translate(glm.mat4(1.0), glm.vec3(x, y, z))
         m = glm.rotate(m, yaw, glm.vec3(0, 1, 0))
         m = glm.scale(m, glm.vec3(scale))
-        self.props.append(models.Prop(model, m, scale, tint, fog_scale))
+        self.props.append(models.Prop(model, m, scale, tint, fog_scale, pos=glm.vec3(x, y, z), yaw=yaw))
         if blockers is None:
             blockers = [(0.0, 0.0, min(model.size.x, model.size.z) * 0.5)]
         c, s_ = math.cos(yaw), math.sin(yaw)
@@ -1309,7 +1309,7 @@ class World:
 
     def door_matrices(self):
         g = self.gate
-        a = self.gate_open * 1.7
+        a = self.gate_open * 1.7 + getattr(self, "gate_rattle", 0.0)     # rattle: a locked gate shaking
         left = glm.rotate(T(-2.15, 0, g.z), -a, UP)
         right = glm.rotate(T(2.15, 0, g.z), math.pi + a, UP)
         return [left, right]

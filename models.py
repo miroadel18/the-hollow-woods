@@ -274,8 +274,9 @@ def get(name, white_texture, split=False):
 class Prop:
     """One placed copy of a Model in the world."""
 
-    def __init__(self, model, matrix, scale, tint=(1, 1, 1), fog_scale=1.0):
+    def __init__(self, model, matrix, scale, tint=(1, 1, 1), fog_scale=1.0, pos=None, yaw=0.0):
         self.model, self.matrix, self.tint = model, matrix, tint
+        self.scale, self.pos, self.yaw = scale, pos, yaw          # kept so a prop can be turned later
         self.fog_scale = fog_scale                                # < 1: far scenery shows through the fog
         self.centre = glm.vec3(matrix * glm.vec4((model.lo + model.hi) * 0.5, 1.0))
         self.radius = glm.length(model.size) * 0.5 * scale      # bounding sphere

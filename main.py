@@ -37,6 +37,7 @@ from particles import ParticleSystem
 from postfx import PostFX
 from shadows import LanternShadow, SHADOW_UNIT
 from snow import Snowfall
+from scares import Scares, shadow_matrix
 from textures import load_all
 from world import World
 
@@ -104,6 +105,14 @@ class Game:
         self.post = PostFX()
         self.shadow = LanternShadow(size=1024, far=8.5)
         self.snowfall = Snowfall()
+        self.audio = None
+        if not selftest:                    # sound (sounds.py); the game still runs without it
+            try:
+                from sounds import Audio
+                self.audio = Audio()
+            except Exception as e:          # no sound device or pygame missing
+                print("Sound is off:", e)
+        self.whisper_timer = 6.0
         self.player_parts = []
         self.render_scale = 0.75        # 3D scene resolution compared to the window ([ and ] change it)
         self.show_info = False
@@ -181,6 +190,7 @@ class Game:
         self.particles.set_fireflies(cfg["fireflies"], cfg["firefly_color"], self.player.pos, w)
         self.keys_found = 0
         self.level_time = 0.0
+        self.scares = Scares(self)
         # ---- FOG SURGE: in some chapters (chosen at random) a thick, dark fog
         # rolls in now and then.  The lantern (and its oil) matter much more then.
         self.surge = 0.0                    # 0 = normal weather, 1 = full surge (smoothed)
@@ -219,6 +229,7 @@ class Game:
                     self.particles.emit(fp, 40, (0.1, 0.1, 0.1), (0, 2.0, 0), (1.5, 1.0, 1.5),
                                         (0.55, 0.8, 1.0, 1.0), 0.9, 0.07)
                     self.say("The flame flees from you - chase it!", 2.5)
+                    self.sound("flee", 0.8, fp)
                     continue
                 self.jump_timer(i, dt, fp)
             elif state == "flee":
@@ -247,11 +258,13 @@ class Game:
         self.flames_taken += 1
         self.particles.emit(fp, 70, (0.15, 0.2, 0.15), (0, 0.6, 0), (1.6, 1.4, 1.6),
                             (0.55, 0.8, 1.0, 1.0), 1.4, 0.07)
+        self.sound("chime", 0.8)
         if self.flames_taken < self.flames_needed:
             self.say(f"You took a soul flame  ({self.flames_taken} / {self.flames_needed})")
         else:
             self.say("All the flames are yours. Somewhere ahead, a gate groans open...", 5)
             w.gate_unlocked = True
+            self.sound("gate", 0.6)
 
     def free_sticks(self, near, min_dist=10.0):
         w = self.world
@@ -283,6 +296,7 @@ class Game:
             self.flame_timer[i] = FLAME_JUMP
             return
         self.particles.emit(fp, 25, (0.1, 0.2, 0.1), (0, 1.5, 0), (0.6, 0.6, 0.6), (0.55, 0.8, 1.0, 0.9), 0.9, 0.06)
+        self.sound("jump", 0.6, fp)
         self.land_flame(i, int(self.rng.choice(free)))
 
     def flee_step(self, i, dt, fp, dist):
@@ -521,6 +535,7 @@ class Game:
         self.surge_end = self.surge_clock + (duration or float(self.rng.uniform(30, 50)))
         self.surge_next = None
         self.say("A cold fog rolls in... keep your lantern burning.", 4.5)
+        self.sound("surge", 1.0)
         # something comes with the fog: a ghost rises somewhere out there and hunts you
         if self.state == "play" and not any(getattr(c, "from_fog", False) for c in self.creatures):
             g = Creature(self.player.pos, 4.6)
@@ -528,6 +543,7 @@ class Game:
             g.teleport_far(self.player, self.world, self.rng, (22, 30))
             g.delay = 2.5                                   # a moment of dread before it moves
             self.creatures.append(g)
+            self.whisper_timer = 2.0
 
     def update_fog_surge(self, dt):
         self.surge_clock += dt
@@ -594,6 +610,7 @@ class Game:
             self.player.parts()
             return
         self.update_fog_surge(dt)
+        self.scares.update(dt)
 
         self.level_time += dt
         win, p, w, cam = self.window, self.player, self.world, self.camera
@@ -679,8 +696,12 @@ class Game:
                                         (0.5, 0.75, 1.0, 0.8), 1.2, 0.09)
                     c.respawning = 9.0                       # gone for a while, then it hunts again
                     self.say("It tore at your lantern! Your oil spills into the dark...", 3.5)
+                    self.sound("hit", 1.0)
+                    self.sound("scream", 0.6, c.chest())
                 elif d < 1.6 and not getattr(c, "from_fog", False):    # its claws reach further than its body
                     self.state = "caught"
+                    self.sound("scream", 1.0)
+                    self.sound("hit", 1.0)
                     self.caught_flash = 1.0
                     self.capture_mouse(False)
         self.creatures = [c for c in self.creatures if not (getattr(c, "leaving", False) and c.fade <= 0.0)]
@@ -760,7 +781,9 @@ class Game:
                 f = 1.0 + 0.15 * math.sin(t * 9) * math.sin(t * 3.7)            # candle flicker
                 lights.append((p, (1.4 * f, 0.7 * f, 0.25 * f), 10.0))
             elif name == "lamp":
-                lights.append((p, (1.5, 0.95, 0.45), 11.0))
+                b = self.scares.lamp_brightness(p)
+                if b > 0.02:
+                    lights.append((p, (1.5 * b, 0.95 * b, 0.45 * b), 11.0))
             elif name == "candle":
                 f = 1.0 + 0.25 * math.sin(t * 13 + p.x) * math.sin(t * 5.3)
                 lights.append((p, (1.6 * f, 0.9 * f, 0.35 * f), 5.0))
@@ -841,6 +864,8 @@ class Game:
                       sway=0.0 if minimap else b.sway)
             if b.terrain:
                 sh.set_int("terrain", 0)
+                if not minimap:
+                    self.draw_swoop_shadow()
         # the gate
         for m in w.door_matrices():
             self.draw(w.door_mesh, m, "metal", (0.6, 0.6, 0.65), spec=0.6, shininess=48)
@@ -856,6 +881,15 @@ class Game:
                           shininess=b.shininess, fog_scale=b.fog_scale)
             for d in self.dragons:
                 self.draw_parts(d.parts(0.14))
+            self.draw_parts(self.scares.swoop_parts())
+            # dead lamps: a dark pane over the glowing glass
+            for name, p in w.point_lights:
+                if name == "lamp":
+                    b = self.scares.lamp_brightness(p)
+                    if b < 0.98:
+                        m = glm.scale(glm.translate(IDENTITY, p), glm.vec3(0.27, 0.43, 0.27))
+                        self.draw(self.meshes["box"], m, "white", (0.03, 0.03, 0.03),
+                                  emission=(2.0 * b, 1.25 * b, 0.55 * b))
         # items
         for it in w.items:
             if it.kind == "note":
@@ -911,6 +945,60 @@ class Game:
             if c.active and c.fade > 0.5:
                 add_parts(c.parts())
         return out
+
+    def draw_swoop_shadow(self):
+        """PLANAR PROJECTED SHADOW of the swooping dragon: its parts drawn again through
+        a shadow matrix that squashes them onto the ground along the moon's direction."""
+        parts = self.scares.swoop_parts()
+        if not parts:
+            return
+        sh = self.scene
+        p = self.player.pos
+        # under thick cloud the light comes mostly from above: a steep direction, tilted
+        # a little towards the hidden moon, so the shadow lies under the dragon
+        light = glm.normalize(glm.vec3(-MOON_DIR.x * 0.25, -1.0, -MOON_DIR.z * 0.25))
+        flat = shadow_matrix(light, self.world.ground(p.x, p.z) + 0.05)
+        GL.glEnable(GL.GL_BLEND)
+        GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
+        GL.glDepthMask(GL.GL_FALSE)
+        GL.glDepthFunc(GL.GL_ALWAYS)                 # on top of the ground (drawn right after it)
+        sh.set_int("unlit", 1)
+        sh.set_float("unlitBrightness", 0.0)
+        for pt in parts:
+            mesh = self.meshes[pt.mesh] if isinstance(pt.mesh, str) else pt.mesh
+            self.draw(mesh, flat * pt.matrix, "white", (0, 0, 0), alpha=0.5)
+        sh.set_int("unlit", 0)
+        GL.glDepthFunc(GL.GL_LESS)
+        GL.glDepthMask(GL.GL_TRUE)
+        GL.glDisable(GL.GL_BLEND)
+
+    def sound(self, name, volume=1.0, pos=None):
+        """Play a sound effect (sounds.py); silently does nothing if sound is unavailable.
+        With pos it is positional: quieter far away, panned left/right."""
+        audio = getattr(self, "audio", None)
+        if audio is not None:
+            audio.play(name, volume, pos, self.camera.position, self.camera.yaw)
+
+    def update_audio(self, dt):
+        a = self.audio
+        if a is None:
+            return
+        playing = self.state == "play"
+        s = self.surge if playing else 0.0
+        p = self.player
+        a.set_loop("wind", (0.32 + 0.4 * s) if self.state in ("play", "title", "paused") else 0.15, dt)
+        a.set_loop("drone", (0.22 + 0.35 * s) if playing else 0.0, dt, 0.5)
+        a.set_loop("rumble", 0.55 * s, dt, 0.5)
+        a.set_loop("cloth", (0.18 * p.moving + 0.3 * p.running) if playing else 0.0, dt, 4.0)
+        a.set_loop("heartbeat", (min(1.0, self.danger * 1.3) ** 1.5 * 0.9) if playing else 0.0, dt, 2.0)
+        # ghosts whisper now and then when they are near
+        self.whisper_timer -= dt
+        if playing and self.whisper_timer <= 0:
+            self.whisper_timer = float(self.rng.uniform(5, 10))
+            near = [c for c in self.creatures if c.active and c.fade > 0.5 and c.distance_to(p.pos) < 28]
+            if near:
+                c = min(near, key=lambda c: c.distance_to(p.pos))
+                self.sound("whisper", 0.9, c.chest())
 
     def draw_props(self, props, minimap=False):
         """Imported models: textures with NORMAL MAPS and gloss maps."""
@@ -993,7 +1081,9 @@ class Game:
             halos.append((tuple(self.player.lantern_pos), 0.9 + 0.05 * math.sin(t * 11), (1.0, 0.75, 0.4, 0.5)))
         for name, p in self.world.point_lights:
             if name == "lamp":
-                halos.append((tuple(p), 1.5, (1.0, 0.72, 0.4, 0.45)))
+                b = self.scares.lamp_brightness(p)
+                if b > 0.02:
+                    halos.append((tuple(p), 1.5, (1.0, 0.72, 0.4, 0.45 * b)))
             elif name == "candle":
                 halos.append((tuple(p), 0.7 + 0.05 * math.sin(t * 13), (1.0, 0.65, 0.3, 0.55)))
             elif name == "fire":
@@ -1259,6 +1349,7 @@ class Game:
         t0 = _t.perf_counter()
         self.capture_mouse(self.state == "play" and not self.selftest)
         self.update(min(dt, 0.05))
+        self.update_audio(min(dt, 0.05))
         self.render()
         self.cpu_ms = self.cpu_ms * 0.9 + (_t.perf_counter() - t0) * 1000 * 0.1
         self._fps_frames += 1

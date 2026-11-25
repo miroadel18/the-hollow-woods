@@ -3,3 +3,4 @@ glfw
 PyGLM
 numpy
 pillow
+pygame
