@@ -986,7 +986,12 @@ class Game:
         playing = self.state == "play"
         s = self.surge if playing else 0.0
         p = self.player
-        a.set_loop("wind", (0.32 + 0.4 * s) if self.state in ("play", "title", "paused") else 0.15, dt)
+        a.set_loop("wind", (0.22 + 0.35 * s) if self.state in ("play", "title", "paused") else 0.1, dt)
+        # breaking into a run: a faint dash whoosh
+        run_now = p.running > 0.5
+        if playing and run_now and not getattr(self, "_was_running", False):
+            self.sound("swoosh", 0.35)
+        self._was_running = run_now
         a.set_loop("drone", (0.22 + 0.35 * s) if playing else 0.0, dt, 0.5)
         a.set_loop("rumble", 0.55 * s, dt, 0.5)
         a.set_loop("cloth", (0.18 * p.moving + 0.3 * p.running) if playing else 0.0, dt, 4.0)
@@ -1209,8 +1214,9 @@ class Game:
             p = self.player
             # danger: red heartbeat around the screen edges
             if getattr(self, "danger", 0) > 0:
-                beat = 0.6 + 0.4 * abs(math.sin(self.time * (3 + 5 * self.danger)))
-                h.fullscreen("vignette", (0.6, 0.0, 0.0, self.danger * beat))
+                # the darkness closes in from the edges, pulsing with the heartbeat
+                beat = 0.75 + 0.25 * abs(math.sin(self.time * (3 + 5 * self.danger)))
+                h.fullscreen("vignette", (0.0, 0.01, 0.03, min(1.0, self.danger * 1.25) * beat))
             if getattr(self, "hit_flash", 0) > 0:                   # the fog ghost struck: a cold flash
                 h.fullscreen("vignette", (0.55, 0.75, 1.0, self.hit_flash))
                 h.rect(0, 0, W, H, (0.6, 0.75, 1.0, 0.35 * self.hit_flash))

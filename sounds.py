@@ -71,11 +71,14 @@ def make_bank(seed=7):
     S = {}
     # --- loops (lengths chosen so the LFOs complete whole cycles: no seam) ---
     n = int(12 * RATE)
-    wind = shaped_noise(12, band(120, 900, 1.5), rng)
-    gust = 0.55 + 0.45 * np.sin(2 * np.pi * np.arange(n) / RATE / 6.0) * np.sin(2 * np.pi * np.arange(n) / RATE / 4.0)
-    S["wind"] = wind * gust * 0.9
-    howl = shaped_noise(12, band(380, 520, 6.0), rng)                 # a thin whistle in the gusts
-    S["wind"] += howl * 0.25 * (0.5 + 0.5 * np.sin(2 * np.pi * np.arange(n) / RATE / 3.0)) ** 2
+    # WIND: thin and high (low, broad noise that swells regularly sounds like waves on a beach).
+    # The gusts follow a slow RANDOM curve (smoothed noise), never a regular rhythm.
+    wind = shaped_noise(12, band(700, 3200, 1.6), rng)
+    gust = shaped_noise(12, lambda f: 1.0 / (1.0 + (f / 0.35) ** 4), rng)     # very slow random wobble
+    gust = 0.35 + 0.65 * (gust - gust.min()) / (gust.max() - gust.min())
+    S["wind"] = wind * gust ** 2 * 0.7
+    howl = shaped_noise(12, band(880, 960, 8.0), rng)                  # a thin whistle through the branches
+    S["wind"] += howl * 0.35 * gust ** 4
     t = np.arange(n) / RATE
     drone = (np.sin(2 * np.pi * 55 * t) * 0.5 + np.sin(2 * np.pi * 55.25 * t) * 0.5      # slow beating
              + 0.35 * np.sin(2 * np.pi * 82.5 * t) * slow_lfo(n, 1 / 6, 0.8))
@@ -106,14 +109,32 @@ def make_bank(seed=7):
     formant = shaped_noise(1.8, band(600, 1100, 4.0), rng)
     S["whisper"] = (breath * 0.6 + formant * 0.5) * env(m, 0.3, 0.6) * slow_lfo(m, 4.5, 0.7)
 
-    m = int(1.2 * RATE)
-    sweep = 400 * 2 ** (np.arange(m) / RATE * 2.2)
-    S["flee"] = (tone([sweep, sweep * 1.5], 1.2) * 0.5 + shaped_noise(1.2, band(2000, 9000), rng) * 0.4) * env(m, 0.02, 0.35)
+    # the flame flees: a breath sucked in BACKWARDS (a swell that cuts off) over a low,
+    # out-of-tune cluster that slides down - uneasy, not cheerful
+    m = int(1.6 * RATE)
+    breath = shaped_noise(1.6, band(900, 5000, 1.4), rng) * env(m, 0.01, 0.35)[::-1]
+    slide = np.linspace(1.0, 0.82, m)
+    cluster = tone([92 * slide, 97.5 * slide, 138 * slide], 1.6, wobble=0.02) * env(m, 0.15, 0.6)
+    S["flee"] = np.tanh(breath * 0.9 + cluster * 0.9)
     m = int(2.2 * RATE)
     chime = tone([523.3, 659.3, 784.0, 1046.5], 2.2)
     S["chime"] = chime * env(m, 0.01, 0.8) + tone([2093], 2.2) * env(m, 0.01, 0.2) * 0.3
     m = int(0.8 * RATE)
-    S["jump"] = tone([880 * 2 ** (np.arange(m) / RATE * 1.5)], 0.8) * env(m, 0.01, 0.15) * 0.6
+    S["jump"] = shaped_noise(0.8, band(600, 2500, 1.5), rng) * env(m, 0.02, 0.15) * 0.5
+
+    # SWOOSH: the "vampire dash" - a fast whoosh past your ears when you break into a run.
+    # Noise through a band-pass whose centre sweeps from high to low (built in short slices).
+    m = int(0.7 * RATE)
+    w = np.zeros(m)
+    base = rng.standard_normal(m)
+    spec_f = np.fft.rfftfreq(2048, 1 / RATE)
+    for k, start in enumerate(range(0, m - 2048, 512)):
+        u = start / m
+        centre = 4200 * (1 - u) + 500 * u
+        seg = np.fft.rfft(base[start:start + 2048]) * band(centre * 0.6, centre * 1.6, 3.0)(np.maximum(spec_f, 1))
+        w[start:start + 2048] += np.fft.irfft(seg, 2048) * np.hanning(2048)
+    w /= np.abs(w).max() + 1e-9
+    S["swoosh"] = w * env(m, 0.12, 0.18)
 
     # the gate: iron clanks (inharmonic partials) in a quick shaking series
     m = int(1.7 * RATE)
