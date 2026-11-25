@@ -256,7 +256,7 @@ class Wraith(Character):
 
 
 class Player(Wraith):
-    WALK, RUN = 3.4, 6.4
+    WALK, RUN = 5.2, 9.0           # metres per second
 
     def __init__(self, pos):
         super().__init__(pos)
@@ -276,7 +276,7 @@ class Player(Wraith):
 
         can_run = run and moving and move_fwd > 0 and self.stamina > 1
         if can_run:
-            self.stamina = max(0.0, self.stamina - 22 * dt)
+            self.stamina = max(0.0, self.stamina - 16 * dt)     # about 6 s of running
         else:
             self.stamina = min(100.0, self.stamina + 12 * dt)
         speed = self.RUN if can_run else self.WALK
@@ -288,7 +288,7 @@ class Player(Wraith):
             new = self.pos + wish * speed * dt
             new = world.collide(new, 0.3)
             self.pos = glm.vec3(new.x, world.walk_height(new.x, new.z), new.z)
-            self.phase += dt * speed * 2.3
+            self.phase += dt * speed * 1.5                      # hover/bob rhythm
         old_mv = self.moving
         self.moving += ((1.0 if moving else 0.0) - self.moving) * min(1.0, dt * 8)
         self.running += ((1.0 if can_run else 0.0) - self.running) * min(1.0, dt * 6)
