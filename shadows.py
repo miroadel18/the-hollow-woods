@@ -62,6 +62,9 @@ class LanternShadow:
 
     def render(self, pos, casters, textures, time):
         """casters: (mesh, model, texture, alpha_cutoff, sway, uv_scale, centre, radius) tuples."""
+        GL.glActiveTexture(GL.GL_TEXTURE0 + SHADOW_UNIT)     # it must not be bound while we draw into it
+        GL.glBindTexture(GL.GL_TEXTURE_CUBE_MAP, 0)
+        GL.glActiveTexture(GL.GL_TEXTURE0)
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, self.fbo)
         GL.glViewport(0, 0, self.size, self.size)
         GL.glEnable(GL.GL_DEPTH_TEST)

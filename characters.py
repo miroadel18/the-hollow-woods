@@ -215,6 +215,8 @@ class Wraith(Character):
             return
         gust = math.sin(now * 0.7) * 0.6 + math.sin(now * 1.9) * 0.3
         wind = (0.35 + 0.35 * gust, 0.0, 0.15 + 0.2 * gust)
+        air = getattr(self, "air", (0.0, 0.0, 0.0))                 # riding: the air rushing past
+        wind = (wind[0] + air[0], wind[1] + air[1], wind[2] + air[2])
         self.cape.step(max(dt, 1e-3), anchors[:, :3], wind, np.linalg.inv(bm), bm,
                        self._body_ellipse, self.world.height)
 

@@ -104,8 +104,20 @@ def main():
     frames(2)
     shot("10_level_done")
 
+    # ---- the ride (trailer) ----------------------------------------------------
+    game.advance()                              # level_done -> the ride's title card
+    game.advance()                              # -> riding
+    game.fade = 0
+    r = game.ride
+    for s, name in ((r.reveal[1] + 5, "11a_ride_castle"), (r.spirit_s - 8, "11b_ride_spirit")):
+        while r.s < s and game.state == "play":
+            game.frame(1 / 30)
+        shot(name)
+    while game.state == "play":                 # ride to the end: it opens Chapter II by itself
+        game.frame(1 / 30)
+    print("  ride finished ->", game.cfg["name"])
+
     # ---- chapter II: the creature --------------------------------------------
-    game.advance()
     game.advance()
     game.fade = 0
     frames(2)
@@ -138,7 +150,7 @@ def main():
     shot("14_map_reward_minimap")
 
     # ---- chapter III: graveyard, cabin, Adam ----------------------------------
-    game.load_level(2)
+    game.load_level(3)
     game.state = "play"
     game.fade = 0
     for cr in game.creatures:

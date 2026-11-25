@@ -146,6 +146,18 @@ def make_bank(seed=7):
         gate[i:i + len(clank)] += clank[:m - i] * (1.0 - k * 0.08)
     S["gate"] = gate
 
+    # the trailer: a wheel over a rail joint (metallic click + a low knock), and old wood creaking
+    m = int(0.18 * RATE)
+    S["clack"] = (tone([1800, 2650, 4100], 0.18) * env(m, 0.001, 0.012) * 0.5
+                  + shaped_noise(0.18, band(2000, 8000), rng) * env(m, 0.001, 0.006) * 0.4
+                  + tone([85, 170], 0.18) * env(m, 0.001, 0.035))
+    m = int(1.1 * RATE)
+    stick = shaped_noise(1.1, lambda f: 1.0 / (1.0 + (f / 25.0) ** 4), rng)      # stick-slip: rough pulses
+    stick = np.clip(stick, 0, None) ** 2
+    creak_f = 150 + 25 * np.sin(np.arange(m) / RATE * 7.0)
+    saw = np.mod(np.cumsum(creak_f) / RATE, 1.0) * 2 - 1
+    S["creak"] = saw * stick / (stick.max() + 1e-9) * env(m, 0.05, 0.5) * 0.8
+
     m = int(0.5 * RATE)
     S["pop"] = shaped_noise(0.5, band(1500, 8000), rng) * env(m, 0.001, 0.05) + tone([1200], 0.5) * env(m, 0.001, 0.03) * 0.4
 

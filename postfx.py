@@ -159,4 +159,7 @@ class PostFX:
         GL.glBindTexture(GL.GL_TEXTURE_2D, self.color)
         GL.glBindVertexArray(self.vao)
         GL.glDrawArrays(GL.GL_TRIANGLES, 0, 6)
+        GL.glActiveTexture(GL.GL_TEXTURE1)               # unbind: next frame draws INTO this texture
+        GL.glBindTexture(GL.GL_TEXTURE_2D, 0)
+        GL.glActiveTexture(GL.GL_TEXTURE0)
         GL.glEnable(GL.GL_DEPTH_TEST)

@@ -100,6 +100,28 @@ float lanternVisibility(vec3 fragPos, vec3 normal, vec3 lightPos)
     return mix(0.12, 1.0, lit / 16.0);
 }
 
+// BLOB SHADOWS: a big flying thing (the dragon) is described by a few spheres.
+// For a fragment, follow the light upwards to each sphere's height: if that point
+// is inside the sphere's circle, the fragment is in its shadow.  This lands on
+// whatever is below (the trailer, the bridge, the player) - nothing floats.
+#define MAX_BLOBS 6
+uniform vec4 blobs[MAX_BLOBS];  // xyz = centre, w = radius
+uniform int numBlobs;
+uniform vec3 blobDir;           // direction the light travels (mostly downwards)
+
+float blobShadow(vec3 p)
+{
+    float occ = 0.0;
+    for (int i = 0; i < numBlobs; i++) {
+        vec3 c = blobs[i].xyz;
+        float r = blobs[i].w;
+        if (c.y <= p.y) continue;
+        vec3 q = p - blobDir * ((c.y - p.y) / -blobDir.y);
+        occ = max(occ, 1.0 - smoothstep(r * 0.45, r, length(q.xz - c.xz)));
+    }
+    return occ;
+}
+
 vec3 phong(vec3 lightDir, vec3 lightColor, vec3 normal, vec3 viewDir, vec3 base,
            float specStrength, float shininess)
 {
@@ -139,6 +161,8 @@ vec3 computeLighting(vec3 fragPos, vec3 normal, vec3 base, float specStrength, f
             result += a * phong(toL / d, points[i].color, normal, viewDir, base,
                                 specStrength, shininess);
     }
+    if (numBlobs > 0)
+        result *= 1.0 - 0.65 * blobShadow(fragPos);
     return result;
 }
 

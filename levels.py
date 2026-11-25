@@ -65,6 +65,38 @@ LEVELS = [
                  "Your lantern now uses its oil much more slowly.",
         ),
     ),
+    # ------------------------------------------------------------- the ride
+    dict(
+        name="The Crossing",
+        subtitle="The Old Mountain Line",
+        objective="The flames have woken something. Ride the old line... and listen.",
+        hint="MOUSE  look around   -   V  first person.   Do not stare at them for too long.",
+        seed=51,
+        layout="ride",              # ride.py: the trailer ride, no walking
+        half_size=150,
+        ground="ground_grass",
+        terrain_amp=0.0,
+        water_level=None,
+        snow=0.0,
+        snowfall=0.55,
+        castle_distance=270,        # the castle stands north of the gorge
+        fog_color=(0.33, 0.35, 0.39),
+        fog_density=0.05,           # very thick: the castle only shows when it thins
+        fog_surge_chance=0.0,
+        swoop=False,                # the ride decides when the dragon comes
+        sky_visibility=0.5,
+        ambient=(0.25, 0.27, 0.31),
+        ambient_ground=(0.1, 0.1, 0.11),
+        moon_color=(0.24, 0.24, 0.27),
+        look=dict(saturation=0.34, contrast=1.15, exposure=0.92, grade=(0.95, 0.99, 1.06), grain=0.05,
+                  vignette=0.6),
+        pine_trees=0, dead_trees=0, rocks=0, graves=0, cabin=False,
+        keys=0, batteries=0, battery_drain=0.0,
+        creatures=0, creature_speed=0.0,
+        fireflies=0, firefly_color=(1, 1, 1),
+        notes=[],
+        reward=None,
+    ),
     # ------------------------------------------------------------------ 2
     dict(
         name="Chapter II",

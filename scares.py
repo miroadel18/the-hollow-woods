@@ -59,13 +59,17 @@ class Scares:
         self._update_gate(dt)
 
     # ---- dragon swoop ---------------------------------------------------
-    def start_swoop(self):
+    def start_swoop(self, target=None, fwd=None):
+        """target: the point to fly low over (default: the player); fwd: the general direction."""
         g, p = self.game, self.game.player
-        fwd = glm.vec3(math.sin(g.camera.yaw), 0, math.cos(g.camera.yaw))
-        ground = g.world.ground(p.pos.x, p.pos.z)
-        self.a = p.pos + fwd * -90 + glm.vec3(0, 34, 0) + glm.vec3(fwd.z, 0, -fwd.x) * 20
-        self.e = p.pos + fwd * 130 + glm.vec3(0, 40, 0) - glm.vec3(fwd.z, 0, -fwd.x) * 15
-        low = glm.vec3(p.pos.x, ground + 11.0, p.pos.z)
+        if fwd is None:
+            fwd = glm.vec3(math.sin(g.camera.yaw), 0, math.cos(g.camera.yaw))
+        fwd = glm.normalize(glm.vec3(fwd.x, 0, fwd.z))
+        at = glm.vec3(target) if target is not None else glm.vec3(p.pos)
+        ground = at.y if target is not None else g.world.ground(p.pos.x, p.pos.z)
+        self.a = at + fwd * -90 + glm.vec3(0, 34, 0) + glm.vec3(fwd.z, 0, -fwd.x) * 20
+        self.e = at + fwd * 130 + glm.vec3(0, 40, 0) - glm.vec3(fwd.z, 0, -fwd.x) * 15
+        low = glm.vec3(at.x, ground + 11.0, at.z)
         self.c = (low - 0.25 * self.a - 0.25 * self.e) / 0.5             # so the curve passes 11 m above you
         self.swoop = Dragon(p.pos, 1, 0, 0, 0.0, 0.85)
         self.swoop_t = 0.0

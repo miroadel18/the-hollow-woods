@@ -37,6 +37,7 @@ from particles import ParticleSystem
 from postfx import PostFX
 from shadows import LanternShadow, SHADOW_UNIT
 from snow import Snowfall
+from ride import Ride, RideWorld
 from scares import Scares, shadow_matrix
 from textures import load_all
 from world import World
@@ -162,7 +163,7 @@ class Game:
         self.level_index = index
         self.cfg = cfg = LEVELS[index]
         print(f"Building {cfg['name']} - {cfg['subtitle']}...")
-        self.world = World(cfg, self.tex)
+        self.world = RideWorld(cfg, self.tex) if cfg.get("layout") == "ride" else World(cfg, self.tex)
         w = self.world
         self.player = Player(glm.vec3(w.spawn.x, w.walk_height(w.spawn.x, w.spawn.z), w.spawn.z))
         self.player.world = w
@@ -196,6 +197,9 @@ class Game:
         self.keys_found = 0
         self.level_time = 0.0
         self.scares = Scares(self)
+        self.fog_mult, self.frost, self.blobs, self.caption = 1.0, 0.0, [], None
+        self.camera.fov = 60.0
+        self.ride = Ride(self) if cfg.get("layout") == "ride" else None
         # ---- FOG SURGE: in some chapters (chosen at random) a thick, dark fog
         # rolls in now and then.  The lantern (and its oil) matter much more then.
         self.surge = 0.0                    # 0 = normal weather, 1 = full surge (smoothed)
@@ -569,17 +573,18 @@ class Game:
         """The light and fog for this frame: the chapter's own values, blended
         towards a thick, dark fog by the surge amount s."""
         cfg, s = self.cfg, self.surge
+        fm = getattr(self, "fog_mult", 1.0)          # the ride thins the fog for a while (the castle appears)
         look = dict(cfg["look"])
         look["exposure"] = look["exposure"] * (1.0 - 0.12 * s)
         look["vignette"] = look["vignette"] + 0.18 * s
         look["saturation"] = look["saturation"] * (1.0 - 0.35 * s)
         self.env = dict(
             fog_color=tuple(c * (1.0 - 0.5 * s) for c in cfg["fog_color"]),
-            fog_density=cfg["fog_density"] * (1.0 + 1.4 * s),
+            fog_density=cfg["fog_density"] * (1.0 + 1.4 * s) * fm,
             ambient=tuple(c * (1.0 - 0.55 * s) for c in cfg["ambient"]),
             ambient_ground=tuple(c * (1.0 - 0.5 * s) for c in cfg.get("ambient_ground", (0.1, 0.1, 0.1))),
             moon_color=tuple(c * (1.0 - 0.65 * s) for c in cfg["moon_color"]),
-            sky_visibility=cfg["sky_visibility"] * (1.0 - 0.85 * s),
+            sky_visibility=min(1.0, cfg["sky_visibility"] * (1.0 - 0.85 * s) * (2.0 - fm)),
             look=look,
         )
 
@@ -594,6 +599,10 @@ class Game:
         for m in self.messages:
             m[1] -= dt
         self.messages = [m for m in self.messages if m[1] > 0]
+        if self.caption is not None:
+            self.caption[1] -= dt
+            if self.caption[1] <= 0:
+                self.caption = None
 
         for d in self.dragons:
             d.update(dt)
@@ -613,6 +622,10 @@ class Game:
             return
         if s != "play":
             self.player.parts()
+            return
+        if self.ride is not None:                       # the trailer ride runs its own script (ride.py)
+            self.level_time += dt
+            self.ride.update(dt)
             return
         self.update_fog_surge(dt)
         self.scares.update(dt)
@@ -797,9 +810,18 @@ class Game:
             elif name == "fire":
                 f = 1.0 + 0.22 * math.sin(t * 9.0) * math.sin(t * 3.3 + 1.0) + 0.1 * math.sin(t * 23)
                 lights.append((p, (2.6 * f, 1.25 * f, 0.45 * f), 15.0))
+            elif name == "torch":                        # the torch on the trailer
+                k = self.ride.torch_power if self.ride else 1.0
+                f = (1.0 + 0.2 * math.sin(t * 11.0) * math.sin(t * 4.7) + 0.08 * math.sin(t * 29)) * k
+                lights.append((p, (2.2 * f, 1.2 * f, 0.4 * f), 12.0))
         pp = self.player.pos
         lights[fill:] = sorted(lights[fill:], key=lambda l: glm.length(l[0] - pp))
         lights = lights[:8]
+        blobs = getattr(self, "blobs", [])[:6]                   # the dragon's blob shadow (lighting.glsl)
+        sh.set_int("numBlobs", len(blobs))
+        for i, (c, r) in enumerate(blobs):
+            sh.set_vec4(f"blobs[{i}]", (c.x, c.y, c.z, r))
+        sh.set_vec3("blobDir", glm.normalize(glm.vec3(-MOON_DIR.x * 0.25, -1.0, -MOON_DIR.z * 0.25)))
         sh.set_int("lanternShadow", 1 if fill and self.shadow.active else 0)
         sh.set_int("shadowMap", SHADOW_UNIT)
         sh.set_float("shadowFar", self.shadow.far)
@@ -809,6 +831,10 @@ class Game:
             sh.set_vec3(f"points[{i}].position", p)
             sh.set_vec3(f"points[{i}].color", c)
             sh.set_float(f"points[{i}].radius", r)
+        for unit in (1, 2, 3, 5):                 # never leave a sampler with nothing bound (driver warning)
+            GL.glActiveTexture(GL.GL_TEXTURE0 + unit)
+            GL.glBindTexture(GL.GL_TEXTURE_2D, self.tex["white"])
+        GL.glActiveTexture(GL.GL_TEXTURE0)
         sh.set_int("diffuseTex", 0)
         sh.set_int("mudTex", 1)
         sh.set_int("snowTex", 2)
@@ -957,6 +983,8 @@ class Game:
             add_parts(self.player_parts, skip_near=0.25)  # the wraith - but not the lantern itself
         if self.adam is not None:
             add_parts(self.adam.parts())
+        if self.ride is not None:
+            out += self.ride.shadow_casters(lp, far)
         for c in self.creatures:
             if c.active and c.fade > 0.5:
                 add_parts(c.parts())
@@ -999,6 +1027,14 @@ class Game:
         GL.glDepthMask(GL.GL_TRUE)
         GL.glDisable(GL.GL_BLEND)
 
+    def finish_ride(self):
+        """The trailer has hit the buffer stop: on to the next chapter."""
+        self.load_level(self.level_index + 1)
+        self.state = "chapter"
+        self.fade = 1.0
+        self.fade_target = 0.0
+        self.capture_mouse(False)
+
     def sound(self, name, volume=1.0, pos=None):
         """Play a sound effect (sounds.py); silently does nothing if sound is unavailable.
         With pos it is positional: quieter far away, panned left/right."""
@@ -1022,6 +1058,12 @@ class Game:
         a.set_loop("drone", (0.22 + 0.35 * s) if playing else 0.0, dt, 0.5)
         a.set_loop("rumble", 0.55 * s, dt, 0.5)
         a.set_loop("cloth", (0.18 * p.moving + 0.3 * p.running) if playing else 0.0, dt, 4.0)
+        if self.ride is not None and playing:                  # riding: wind and cape follow the speed
+            v = self.ride.speed
+            a.set_loop("wind", 0.12 + 0.03 * v, dt)
+            a.set_loop("cloth", 0.05 + 0.025 * v, dt, 4.0)
+            burst = self.ride.burst[0] < self.ride.s < self.ride.burst[1]
+            a.set_loop("rumble", 0.6 if burst else 0.0, dt, 1.0)
         a.set_loop("heartbeat", (min(1.0, self.danger * 1.3) ** 1.5 * 0.9) if playing else 0.0, dt, 2.0)
         # ghosts whisper now and then when they are near
         self.whisper_timer -= dt
@@ -1078,6 +1120,8 @@ class Game:
             self.draw_parts(self.player_parts)
         if self.adam is not None:
             self.draw_parts(self.adam.parts())
+        if self.ride is not None:
+            self.ride.draw_solid()
 
         # ---- see-through objects (BLENDING) -----------------------------------
         GL.glEnable(GL.GL_BLEND)
@@ -1093,6 +1137,8 @@ class Game:
             if c.active and c.fade > 0.01:
                 self.draw_parts(c.parts())
         self.scene.set_vec3("rimColor", (0, 0, 0))
+        if self.ride is not None:
+            self.ride.draw_blended()
         GL.glDisable(GL.GL_BLEND)
 
         # ---- particles ----------------------------------------------------------
@@ -1120,6 +1166,9 @@ class Game:
                 halos.append((tuple(p), 0.7 + 0.05 * math.sin(t * 13), (1.0, 0.65, 0.3, 0.55)))
             elif name == "fire":
                 halos.append((tuple(p), 2.6 + 0.2 * math.sin(t * 9), (1.0, 0.55, 0.2, 0.4)))
+            elif name == "torch":
+                k = self.ride.torch_power if self.ride else 1.0
+                halos.append((tuple(p), (1.1 + 0.1 * math.sin(t * 13)) * k, (1.0, 0.6, 0.25, 0.5)))
             elif name == "cabin":
                 halos.append((tuple(p + glm.vec3(0, 0, 1.1)), 1.6, (1.0, 0.6, 0.3, 0.4)))
             elif name == "gate_orb":
@@ -1220,7 +1269,7 @@ class Game:
 
         # 3) minimap and HUD on top, at full resolution, not graded
         minimap = None
-        if self.state in ("play", "note", "paused"):
+        if self.state in ("play", "note", "paused") and self.ride is None:
             minimap = self.render_minimap(fbw, fbh, scale)
         self.render_hud(fbw, fbh, scale, minimap)
 
@@ -1251,7 +1300,7 @@ class Game:
             # chapter + keys (top left)
             h.text(f"{cfg['name']}  -  {cfg['subtitle']}", pad, H - pad - 22 * sc, 15,
                    (0.85, 0.85, 0.85, 0.85))
-            need = self.flames_needed
+            need = self.flames_needed if self.ride is None else 0
             ix = pad
             for i in range(need):
                 got = i < self.flames_taken
@@ -1260,7 +1309,8 @@ class Game:
                 h.image(self.tex["glow"], ix + 1 * sc, H - pad - 64 * sc, 16 * sc, 24 * sc,
                         (1, 1, 1, 0.9) if got else (0.6, 0.6, 0.6, 0.3))
                 ix += 28 * sc
-            h.text("SOUL FLAMES", ix + 8 * sc, H - pad - 60 * sc, 15, (0.7, 0.85, 1.0, 0.9))
+            if self.ride is None:
+                h.text("SOUL FLAMES", ix + 8 * sc, H - pad - 60 * sc, 15, (0.7, 0.85, 1.0, 0.9))
             # lantern OIL (bottom left): a thin amber bar that dims and flickers red when low
             bw, bh = 220 * sc, 12 * sc
             bx, by = pad, pad + 26 * sc
@@ -1287,6 +1337,12 @@ class Game:
             # prompts + messages
             if s == "play" and self.nearby_note() is not None:
                 h.text("Press  E  to read", W / 2, H * 0.28, 20, (1, 0.95, 0.8, 0.95), anchor="center")
+            if getattr(self, "frost", 0) > 0.01:                     # cold creeping in from the edges
+                h.fullscreen("vignette", (0.75, 0.85, 1.0, min(1.0, self.frost)))
+            if self.caption is not None:                               # the spirit speaks (subtitles)
+                text, left = self.caption
+                a = min(1.0, left, 7.0 - left + 0.2)
+                h.text(text, W / 2, H * 0.1, 21, (0.75, 0.88, 1.0, a), anchor="center", kind="note")
             y = H * 0.78
             for text, left in self.messages:
                 a = min(1.0, left)
