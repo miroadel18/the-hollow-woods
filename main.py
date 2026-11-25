@@ -148,6 +148,7 @@ class Game:
         self.world = World(cfg, self.tex)
         w = self.world
         self.player = Player(glm.vec3(w.spawn.x, w.walk_height(w.spawn.x, w.spawn.z), w.spawn.z))
+        self.player.world = w
         self.camera = ThirdPersonCamera()
         self.creatures = []
         for i in range(cfg["creatures"]):
@@ -553,14 +554,14 @@ class Game:
             if c.active and c.fade > 0.2:
                 d = c.distance_to(p.pos)
                 nearest = min(nearest, d)
-                if self.rng.random() < dt * 14:              # dark smoke trailing it
-                    self.particles.emit(c.pos + glm.vec3(0, 1.4, 0), 1, (0.3, 1.0, 0.3), (0, 0.3, 0),
-                                        (0.3, 0.2, 0.3), (0.0, 0.0, 0.0, 0.55 * c.fade), 2.0, 0.45,
+                if self.rng.random() < dt * 10:              # grey mist dragging behind its hem
+                    self.particles.emit(c.pos + glm.vec3(0, 0.25, 0), 1, (0.6, 0.15, 0.6), (0, 0.25, 0),
+                                        (0.25, 0.1, 0.25), (0.25, 0.28, 0.32, 0.35 * c.fade), 2.2, 0.55,
                                         additive=False)
                 if lit and self.rng.random() < dt * 30:      # it "burns" in the light
                     self.particles.emit(c.chest(), 1, (0.3, 0.8, 0.3), (0, 1.0, 0), (0.6, 0.6, 0.6),
                                         (1.0, 0.35, 0.15, 0.8), 0.8, 0.05)
-                if d < 1.3:
+                if d < 1.6:                                  # its claws reach further than its body
                     self.state = "caught"
                     self.caught_flash = 1.0
                     self.capture_mouse(False)
@@ -673,6 +674,7 @@ class Game:
         sh.set_vec2("uvOffset", 0, 0)
         sh.set_int("useNormalMap", 0)
         sh.set_int("glossInAlpha", 0)
+        sh.set_vec3("rimColor", (0, 0, 0))
         self._eye = glm.vec3(cam_pos)
 
     def draw(self, mesh, model, texture, tint=(1, 1, 1), emission=(0, 0, 0), alpha=1.0,
@@ -699,8 +701,8 @@ class Game:
         old = self.scene._values.get("occluderFade", 0)
         self.scene.set_int("occluderFade", 0)          # characters themselves never fade
         for pt in parts:
-            self.draw(self.meshes[pt.mesh], pt.matrix, pt.texture, pt.tint, pt.emission, pt.alpha,
-                      fog_scale=pt.fog_scale)
+            mesh = self.meshes[pt.mesh] if isinstance(pt.mesh, str) else pt.mesh   # a cloth brings its own mesh
+            self.draw(mesh, pt.matrix, pt.texture, pt.tint, pt.emission, pt.alpha, fog_scale=pt.fog_scale)
         self.scene.set_int("occluderFade", old)
 
     def draw_world(self, minimap=False):
@@ -774,6 +776,10 @@ class Game:
 
         def add_parts(parts, skip_near=0.0):
             for pt in parts:
+                if not isinstance(pt.mesh, str):                  # a cloth (world-space vertices)
+                    if pt.alpha > 0.5:
+                        out.append((pt.mesh, IDENTITY, pt.texture, 0.0, 0.0, (1, 1), lp, 4.0))
+                    continue
                 d = glm.length(glm.vec3(pt.matrix[3]) - lp)
                 if skip_near < d < far + 1.5 and pt.alpha > 0.5:
                     out.append((self.meshes[pt.mesh], pt.matrix, pt.texture, 0.0, 0.0, (1, 1),
@@ -843,9 +849,11 @@ class Game:
             self.draw(w.water, IDENTITY, "water", (1.3, 1.6, 1.5), emission=(0.01, 0.025, 0.025),
                       alpha=0.82, spec=1.2, shininess=96)
             self.scene.set_vec2("uvOffset", 0, 0)
+        self.scene.set_vec3("rimColor", (0.45, 0.8, 1.2))          # the ghosts' cold glow
         for c in self.creatures:
             if c.active and c.fade > 0.01:
                 self.draw_parts(c.parts())
+        self.scene.set_vec3("rimColor", (0, 0, 0))
         GL.glDisable(GL.GL_BLEND)
 
         # ---- particles ----------------------------------------------------------

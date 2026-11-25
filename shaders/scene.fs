@@ -23,6 +23,7 @@ uniform float unlitBrightness;
 uniform int useNormalMap;       // 1 = bend the normal with normalTex (NORMAL MAPPING)
 uniform sampler2D normalTex;    // the small bumps of the surface, stored as directions
 uniform int glossInAlpha;       // 1 = diffuseTex.a says how shiny each pixel is
+uniform vec3 rimColor;          // RIM LIGHT (the ghosts): edges seen side-on glow in this colour
 
 // terrain "splatting": three textures mixed by a mask texture painted over the map
 uniform int terrain;
@@ -106,6 +107,9 @@ void main()
     }
 
     vec3 color = computeLighting(FragPos, normal, base, spec, shine) + emission;
+    // rim (fresnel-like) glow: 0 where the surface faces the camera, 1 at the silhouette
+    float rim = 1.0 - abs(dot(normal, normalize(viewPos - FragPos)));
+    color += rimColor * pow(rim, 2.5);
     color = applyFog(color, FragPos);
     FragColor = vec4(color, (alphaCutoff > 0.0 || glossInAlpha == 1 ? 1.0 : texel.a) * alpha);
 }

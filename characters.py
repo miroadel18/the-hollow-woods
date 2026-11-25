@@ -19,6 +19,9 @@ Each part is just a unit cube or sphere, scaled into shape at the end
 import math
 
 import glm
+import numpy as np
+
+from cloth import Cloth
 
 IDENTITY = glm.mat4(1.0)
 X, Y, Z = glm.vec3(1, 0, 0), glm.vec3(0, 1, 0), glm.vec3(0, 0, 1)
@@ -174,12 +177,46 @@ class Wraith(Character):
              └─ left sleeve ── forearm ── hand ── LANTERN (hangs straight down, swings)
     """
     CLOAK = (0.07, 0.065, 0.07)        # black cloak
+    CAPE = (0.15, 0.14, 0.16)          # the cape: a little lighter, so its folds catch the light
+
+    # where the cape hangs from: an arc across the back of the shoulders (body space)
+    CAPE_ARC = [(math.sin(a) * 0.31, 1.5, -math.cos(a) * 0.23) for a in np.linspace(-1.75, 1.75, 13)]
 
     def __init__(self, pos):
         super().__init__(pos)
         self.swing = 0.0                # lantern pendulum angle
         self.swing_vel = 0.0
         self.lantern_pos = glm.vec3(pos)
+        arc = np.array(self.CAPE_ARC)
+        width = float(np.linalg.norm(np.diff(arc, axis=0), axis=1).sum())
+        self.cape = Cloth(cols=13, rows=22, length=2.1, width_top=width, flare=2.6,
+                          rng=np.random.default_rng(3), tatter=0.3)
+        self.world = None               # set by the game: the cape needs the ground height
+        self._cape_time = None
+
+    @staticmethod
+    def _body_ellipse(y):
+        """Radii of the cloak cone at height y (body space), a bit larger so the cape rests ON it."""
+        t = np.clip((y - 0.22) / 1.3, 0.0, 1.0)
+        r = 0.42 + (0.21 - 0.42) * t + 0.06
+        r = np.where(y > 1.62, 0.0, r)                     # above the shoulders: nothing to collide with
+        return r, r * 0.82 + 0.02
+
+    def update_cape(self, body):
+        """Move the cape's top row with the shoulders and simulate the rest."""
+        if self.world is None:
+            return
+        now = self.time
+        dt = 0.0 if self._cape_time is None else min(now - self._cape_time, 0.05)
+        self._cape_time = now
+        bm = np.array(body, dtype=np.float64)               # numpy view: rows of the matrix
+        anchors = np.array([[*p, 1.0] for p in self.CAPE_ARC]) @ bm.T
+        if dt <= 0 and self.cape.pos is not None:
+            return
+        gust = math.sin(now * 0.7) * 0.6 + math.sin(now * 1.9) * 0.3
+        wind = (0.35 + 0.35 * gust, 0.0, 0.15 + 0.2 * gust)
+        self.cape.step(max(dt, 1e-3), anchors[:, :3], wind, np.linalg.inv(bm), bm,
+                       self._body_ellipse, self.world.height)
 
     def parts(self):
         out = []
@@ -201,22 +238,10 @@ class Wraith(Character):
         out.append(Part("sphere", S(R(T(head, 0, -0.12, -0.14), 0.5, X), 0.34, 0.5, 0.3), "wool", cloak))
         out.append(Part("sphere", S(T(head, 0, 0.13, 0.08), 0.36, 0.16, 0.3), "wool", cloak))
 
-        # tattered strips around the bottom of the cloak: chains that trail behind
-        n = 10
-        trail = 0.35 * mv + 0.45 * run
-        for i in range(n):
-            a = 2 * math.pi * i / n
-            m = T(body, math.sin(a) * 0.4, 0.24, math.cos(a) * 0.33)
-            back = 0.5 - 0.5 * math.cos(a)                               # strips at the back trail more
-            width = 0.15
-            for k in range(3):
-                flutter = math.sin(t * 4.0 + i * 1.7 + k * 0.9) * (0.12 + 0.2 * mv)
-                m = R(m, trail * (0.5 + back) * 0.45 + flutter, X)
-                piece = R(m, a, Y)
-                out.append(Part("box", S(T(piece, 0, -0.1, 0), width, 0.22, 0.025), "wool",
-                                cloak if k < 2 else dark))
-                m = T(m, 0, -0.2, 0)
-                width *= 0.72
+        # the long CAPE: a simulated cloth (cloth.py) hanging from the shoulders
+        self.update_cape(body)
+        if self.cape.pos is not None:
+            out.append(Part(self.cape.upload(), IDENTITY, "wool", self.CAPE))
 
         # right arm hangs, sways
         sh = R(R(T(body, -0.25, 1.45, 0), 0.15 + math.sin(t * 1.3) * 0.08 - 0.2 * mv, X), -0.12, Z)
@@ -305,9 +330,21 @@ class Player(Wraith):
 # the creature - "the warden"
 # ======================================================================
 class Creature:
-    """Tall, thin, semi-transparent.  It walks towards the player, but FREEZES
-    while the flashlight beam is on it.  Hold the light on it long enough
-    and it dissolves and re-appears far away."""
+    """A GHOST: a 3.5 m tall floating spectre - a hooded skull with glowing eyes,
+    very long bony arms with claws, and a long tattered robe that is a real
+    simulated cloth (cloth.py).  It is drawn semi-transparent with a cold RIM
+    GLOW (edges facing away from the camera light up, see scene.fs).
+
+    It drifts towards the player, but FREEZES while the lantern's light is on
+    it.  Hold the light on it long enough and it dissolves and re-appears far away.
+
+    Hierarchy:  root (floats + bobs) -> body (leans towards you)
+                  -> shoulders -> hood -> skull -> jaw, eyes
+                  -> robe (cloth, hung from a ring at the shoulders)
+                  -> left/right: upper arm -> forearm -> hand -> 4 claws
+    """
+    # the robe hangs from a ring round the shoulders, open at the front
+    ROBE_ARC = [(math.sin(a) * 0.46, 2.45, -math.cos(a) * 0.36) for a in np.linspace(-2.8, 2.8, 16)]
 
     def __init__(self, pos, speed):
         self.pos = glm.vec3(pos)
@@ -321,9 +358,17 @@ class Creature:
         self.respawning = 0.0
         self.active = False
         self.delay = 0.0
+        self.world = None
+        arc = np.array(self.ROBE_ARC)
+        width = float(np.linalg.norm(np.diff(arc, axis=0), axis=1).sum())
+        self.robe = Cloth(cols=16, rows=18, length=2.75, width_top=width, flare=2.3,
+                          rng=np.random.default_rng(int(speed * 100) % 97), tatter=0.4, stiffness=5, drag=0.6)
+        self._robe_time = None
+        self.moved = 0.0                # how fast it moved last frame (for the lean)
 
     def update(self, dt, player, lit, world, rng):
         self.time += dt
+        self.world = world
         if not self.active:
             self.delay -= dt
             if self.delay <= 0:
@@ -379,40 +424,78 @@ class Creature:
     def chest(self):
         return self.pos + glm.vec3(0, 1.8, 0)
 
+    @staticmethod
+    def _body_ellipse(y):
+        r = np.where((y > 0.3) & (y < 2.5), 0.3 + 0.12 * np.clip((2.5 - y) / 2.2, 0, 1), 0.0)
+        return r, r * 0.85
+
     def parts(self):
         out = []
-        tex = "creature"
-        jitter = self.lit * 0.04                                     # shudders in the light
+        bone, robe_col = (0.6, 0.58, 0.52), (0.22, 0.24, 0.29)
+        jitter = self.lit * 0.05                                     # shudders in the light
         j = lambda k: math.sin(self.time * 47 + k) * jitter
-        alpha = 0.88 * self.fade
-        eye = (1.6, 0.25, 0.15) if self.lit < 0.5 else (2.0, 1.8, 1.6)
+        alpha = 0.9 * self.fade
+        eye = (2.2, 0.35, 0.2) if self.lit < 0.5 else (2.4, 2.2, 2.0)    # red when hunting, white-hot when lit
         eye = tuple(c * self.fade for c in eye)
-        root = R(T(IDENTITY, self.pos.x + j(1), self.pos.y, self.pos.z + j(2)), self.yaw, Y)
-        mv = 0.0 if self.lit > 0.5 else 1.0
-        sway = math.sin(self.phase) * mv
-        hips = T(root, 0, 1.25 + abs(sway) * 0.04, 0)
+        t = self.time
+        hover = 0.35 + 0.12 * math.sin(t * 1.3)
+        root = R(T(IDENTITY, self.pos.x + j(1), self.pos.y + hover, self.pos.z + j(2)), self.yaw, Y)
+        hunting = 0.0 if self.lit > 0.5 else 1.0
+        body = R(root, 0.18 * hunting + 0.05 * math.sin(t * 0.8), X)             # leans towards you
+
+        # the robe: a simulated cloth hung from the shoulders
+        self._update_robe(body)
+        if self.robe.pos is not None:
+            out.append(Part(self.robe.upload(), IDENTITY, "cloth", robe_col, alpha=alpha))
+
+        out.append(Part("sphere", S(T(body, 0, 2.47, -0.02), 0.95, 0.3, 0.6), "cloth", robe_col, alpha=alpha))
+        # a tall POINTED hood (like a reaper's), open at the front: darkness, a skull, two eyes
+        head = R(T(body, 0, 2.62, 0.04), -0.3 * hunting + math.sin(t * 0.9) * 0.12 + j(3) * 4, X)
+        head = R(head, math.sin(t * 0.6) * 0.18, Z)                                 # tilted, uncanny
+        hood = R(T(head, 0, -0.05, -0.08), -0.35, X)                                # the point leans back
+        out.append(Part("cone", S(hood, 1.0, 0.8, 1.0), "cloth", robe_col, alpha=alpha))
+        out.append(Part("sphere", S(T(head, 0, 0.3, 0.02), 0.5, 0.42, 0.5), "cloth", robe_col, alpha=alpha))
+        out.append(Part("sphere", S(T(head, 0, 0.28, 0.2), 0.36, 0.42, 0.2), "white", (0, 0, 0), alpha=alpha))  # the dark face
+        skull = T(head, 0, 0.26, 0.24)
+        out.append(Part("sphere", S(skull, 0.24, 0.3, 0.2), "stone", bone, alpha=alpha))
+        jaw = R(T(skull, 0, -0.2, 0.04), 0.25 + 0.2 * abs(math.sin(t * 1.7)) * hunting, X)   # the jaw hangs open
+        out.append(Part("sphere", S(T(jaw, 0, -0.04, 0.03), 0.19, 0.12, 0.2), "stone", bone, alpha=alpha))
+        for sx in (-0.085, 0.085):
+            out.append(Part("sphere", S(T(skull, sx, 0.05, 0.22), 0.075, 0.07, 0.05), "white", (0, 0, 0), alpha=alpha))
+            out.append(Part("sphere", S(T(skull, sx, 0.05, 0.25), 0.032, 0.032, 0.02), "white", (0, 0, 0), eye,
+                            alpha=self.fade))
+        # long bony arms: reaching for you while hunting, raised to shield the face in the light
         for side in (1, -1):
-            leg = R(T(hips, 0.12 * side, 0, 0), sway * 0.5 * side, X)
-            out.append(Part("cyl", S(T(leg, 0, -1.25, 0), 0.09, 1.28, 0.09), tex, alpha=alpha))
-        torso = R(hips, 0.25 + 0.05 * math.sin(self.time * 2), X)    # hunched forward
-        out.append(Part("cyl", S(torso, 0.32, 1.15, 0.22), tex, alpha=alpha))
-        neck = R(T(torso, 0, 1.15, 0), 0.35 + j(3) * 5, X)
-        out.append(Part("cyl", S(neck, 0.06, 0.25, 0.06), tex, alpha=alpha))
-        head = R(T(neck, 0, 0.42, 0), math.sin(self.time * 0.9) * 0.25, Z)   # tilted head
-        out.append(Part("sphere", S(head, 0.3, 0.42, 0.3), tex, alpha=alpha))
-        for sx in (-0.07, 0.07):
-            out.append(Part("sphere", S(T(head, sx, 0.02, 0.13), 0.06, 0.035, 0.03), "white",
-                            (0, 0, 0), eye, alpha=self.fade))
-        for side in (1, -1):                                           # very long arms
-            sh = R(T(torso, 0.24 * side, 1.05, 0), -sway * 0.4 * side - 0.2, X)
-            sh = R(sh, 0.12 * side, Z)
-            out.append(Part("cyl", S(T(sh, 0, -0.85, 0), 0.06, 0.85, 0.06), tex, alpha=alpha))
-            el = R(T(sh, 0, -0.85, 0), -0.4 - 0.2 * math.sin(self.time * 1.3 + side), X)
-            out.append(Part("cyl", S(T(el, 0, -0.85, 0), 0.05, 0.85, 0.05), tex, alpha=alpha))
-            for k in (-1, 0, 1):                                       # claws
-                c = R(T(el, k * 0.03, -0.85, 0), 0.2 * k, Z)
-                out.append(Part("cyl", S(T(c, 0, -0.28, 0), 0.015, 0.28, 0.015), tex, alpha=alpha))
+            reach = 1.25 * hunting + 0.25 * math.sin(t * 1.1 + side)
+            shield = (1.0 - hunting)
+            sh = R(T(body, 0.33 * side, 2.42, 0.02), -reach - 1.9 * shield, X)
+            sh = R(sh, (0.18 + 0.5 * shield) * side, Z)
+            out.append(Part("cap_sleeve2", S(sh, 1.15, 1.6, 1.15), "cloth", robe_col, alpha=alpha))
+            el = R(T(sh, 0, -0.6, 0), -0.5 - 0.35 * math.sin(t * 1.4 + side) - 0.6 * shield, X)
+            out.append(Part("cyl", S(T(el, 0, -0.85, 0), 0.04, 0.85, 0.04), "stone", bone, alpha=alpha))
+            hand = T(el, 0, -0.86, 0)
+            out.append(Part("sphere", S(hand, 0.07, 0.1, 0.05), "stone", bone, alpha=alpha))
+            for k in range(4):                                                     # claws
+                c = R(R(T(hand, (k - 1.5) * 0.03, -0.05, 0), (k - 1.5) * 0.16, Z), 0.35 + 0.2 * math.sin(t * 3 + k), X)
+                out.append(Part("cyl", S(T(c, 0, -0.34, 0), 0.012, 0.34, 0.012), "stone", bone, alpha=alpha))
         return out
+
+    def _update_robe(self, body):
+        if self.world is None:
+            return
+        now = self.time
+        dt = 0.0 if self._robe_time is None else min(now - self._robe_time, 0.05)
+        self._robe_time = now
+        if dt <= 0 and self.robe.pos is not None:
+            return
+        bm = np.array(body, dtype=np.float64)
+        anchors = (np.array([[*p, 1.0] for p in self.ROBE_ARC]) @ bm.T)[:, :3]
+        if self.fade < 0.02:                            # invisible (respawning): just follow along
+            back = np.array([-math.sin(self.yaw), 0.0, -math.cos(self.yaw)])
+            self.robe.reset(anchors, back, self.world.height)
+            return
+        wind = (0.5 + 0.4 * math.sin(now * 0.9), 0.15, 0.3 * math.sin(now * 1.3))
+        self.robe.step(max(dt, 1e-3), anchors, wind, np.linalg.inv(bm), bm, self._body_ellipse, self.world.height)
 
 
 # ======================================================================

@@ -53,6 +53,12 @@ class Mesh:
             GL.glEnableVertexAttribArray(3)
         GL.glBindVertexArray(0)
 
+    def update_vertices(self, vertices):
+        """New vertex data, same layout and count (e.g. the cloth every frame)."""
+        vertices = np.ascontiguousarray(vertices, dtype=np.float32)
+        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self.vbo)
+        GL.glBufferSubData(GL.GL_ARRAY_BUFFER, 0, vertices.nbytes, vertices)
+
     def draw(self):
         GL.glBindVertexArray(self.vao)
         GL.glDrawElements(GL.GL_TRIANGLES, self.count, GL.GL_UNSIGNED_INT, None)
