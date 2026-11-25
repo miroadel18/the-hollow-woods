@@ -405,10 +405,10 @@ class Creature:
         self.pos = glm.vec3(new.x, world.walk_height(new.x, new.z), new.z)
         self.phase += dt * speed * 1.6
 
-    def teleport_far(self, player, world, rng):
+    def teleport_far(self, player, world, rng, dist=(32, 45)):
         for _ in range(200):
             a = rng.uniform(0, 2 * math.pi)
-            d = rng.uniform(32, 45)
+            d = rng.uniform(*dist)
             x = player.pos.x + math.sin(a) * d
             z = player.pos.z + math.cos(a) * d
             lim = world.L - 3

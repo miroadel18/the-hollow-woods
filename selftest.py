@@ -92,7 +92,7 @@ def main():
 
     # take all flames -> gate opens
     while game.lit:
-        s = w.sticks[game.lit[0]]
+        s = game.flame_pos(game.lit[0])
         stand(s.x, s.z)
         frames(2)
     g = w.gate

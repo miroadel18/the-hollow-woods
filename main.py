@@ -44,6 +44,9 @@ IDENTITY = glm.mat4(1.0)
 ROMAN = ["I", "II", "III", "IV", "V"]
 FLAME_JUMP = 16.0       # seconds a soul flame stays on one stand before it jumps
 FLAME_WAIT = 15.0       # ...but it waits while the player is closer than this (metres)
+FLAME_FLEE = 9.0        # come this close and the flame flees
+FLEE_SPEED = 7.8        # faster than walking (5.2), a little slower than running (9)
+FLEE_TIRES = 4.5        # seconds of fleeing before it slows down
 
 # where the sun hides behind the clouds in sky_overcast.png (u = 0.62, 0.30 down from the top)
 _PHI, _THETA = 0.30 * math.pi, 0.62 * 2 * math.pi
@@ -167,6 +170,11 @@ class Game:
               [i for i in order if glm.length(w.sticks[i] - w.spawn) <= 15]
         self.lit = far[:self.flames_needed]
         self.flame_timer = {i: FLAME_JUMP + k * 4.0 for k, i in enumerate(self.lit)}
+        # each lit flame: resting on its stand, FLEEING from the player, or flying back to a stand
+        self.flame_state = {i: "rest" for i in self.lit}
+        self.flame_at = {i: self.stick_top(i) for i in self.lit}     # where the flame is right now
+        self.flame_flee_time = {}
+        self.flame_target = {}
         c = w.castle_center
         self.dragons = [Dragon(c, 70, 25, 14, 0.0, 1.0), Dragon(c, 95, 40, -11, 2.5, 0.8)]
         self.particles = ParticleSystem(self.rng)
@@ -184,50 +192,136 @@ class Game:
         self.compute_env()
         self.messages = []
 
-    def flame_pos(self, i):
+    def stick_top(self, i):
         return self.world.sticks[i] + glm.vec3(0.03, 2.05, 0)
 
+    def flame_pos(self, i):
+        return self.flame_at.get(i, self.stick_top(i))
+
     def update_flames(self, dt):
-        """Soul flames: take one by touching its stick; every FLAME_JUMP s each flame jumps
-        (unless the player is within FLAME_WAIT m - then it waits for them)."""
+        """Soul flames.  A flame RESTS on its stand; every FLAME_JUMP seconds it jumps
+        to another stand (unless the player is within FLAME_WAIT m).  When the player
+        comes close it FLEES: it leaps off and flies away through the trees, a little
+        faster than walking, so you have to run.  After a few seconds it tires and slows
+        down, and you can catch it.  Lose it (far behind) and it flies back to a stand."""
         w, p = self.world, self.player
         for i in list(self.lit):
             fp = self.flame_pos(i)
-            if math.hypot(fp.x - p.pos.x, fp.z - p.pos.z) < 1.9:          # take the flame
-                self.lit.remove(i)
-                self.spent.add(i)
-                self.flames_taken += 1
-                self.particles.emit(fp, 70, (0.15, 0.2, 0.15), (0, 0.6, 0), (1.6, 1.4, 1.6),
-                                    (0.55, 0.8, 1.0, 1.0), 1.4, 0.07)
-                if self.flames_taken < self.flames_needed:
-                    self.say(f"You took a soul flame  ({self.flames_taken} / {self.flames_needed})")
+            dist = math.hypot(fp.x - p.pos.x, fp.z - p.pos.z)
+            if dist < 1.8:                                              # caught it!
+                self.take_flame(i, fp)
+                continue
+            state = self.flame_state[i]
+            if state == "rest":
+                if dist < FLAME_FLEE:
+                    self.flame_state[i] = "flee"
+                    self.flame_flee_time[i] = 0.0
+                    self.particles.emit(fp, 40, (0.1, 0.1, 0.1), (0, 2.0, 0), (1.5, 1.0, 1.5),
+                                        (0.55, 0.8, 1.0, 1.0), 0.9, 0.07)
+                    self.say("The flame flees from you - chase it!", 2.5)
+                    continue
+                self.jump_timer(i, dt, fp)
+            elif state == "flee":
+                self.flee_step(i, dt, fp, dist)
+            else:                                                       # "return": fly back to a stand
+                target = self.stick_top(self.flame_target[i])
+                to = target - fp
+                d = glm.length(to)
+                if d < 0.3:
+                    self.land_flame(i, self.flame_target[i])
                 else:
-                    self.say("All the flames are yours. Somewhere ahead, a gate groans open...", 5)
-                    w.gate_unlocked = True
-                continue
-            self.flame_timer[i] -= dt
-            if self.flame_timer[i] > 0:
-                continue
-            if glm.length(fp - p.pos) < FLAME_WAIT:                      # you're close: it waits a moment
-                self.flame_timer[i] = 1.5
-                continue
-            free = [k for k in range(len(w.sticks)) if k not in self.spent and k not in self.lit
-                    and glm.length(w.sticks[k] - w.sticks[i]) > 10]
-            if not free:
-                self.flame_timer[i] = 10.0
-                continue
-            j = int(self.rng.choice(free))
-            self.particles.emit(fp, 25, (0.1, 0.2, 0.1), (0, 1.5, 0), (0.6, 0.6, 0.6), (0.55, 0.8, 1.0, 0.9), 0.9, 0.06)
-            self.lit[self.lit.index(i)] = j
-            self.flame_timer.pop(i)
-            self.flame_timer[j] = FLAME_JUMP
-            self.particles.emit(self.flame_pos(j), 25, (0.1, 0.2, 0.1), (0, 0.8, 0), (0.6, 0.6, 0.6),
-                                (0.55, 0.8, 1.0, 0.9), 0.9, 0.06)
-        # the flames flicker upwards (particles)
+                    self.flame_at[i] = fp + to / d * min(d, 8.0 * dt)
+        # the flames flicker upwards (particles); fleeing ones leave a trail of sparks
         for i in self.lit:
-            if self.rng.random() < dt * 30:
+            fleeing = self.flame_state.get(i) != "rest"
+            if self.rng.random() < dt * (60 if fleeing else 30):
                 self.particles.emit(self.flame_pos(i), 1, (0.06, 0.04, 0.06), (0, 0.9, 0), (0.15, 0.3, 0.15),
-                                    (0.5, 0.75, 1.0, 0.9), 0.7, 0.16)
+                                    (0.5, 0.75, 1.0, 0.9), 1.2 if fleeing else 0.7, 0.16 if not fleeing else 0.12)
+
+    def take_flame(self, i, fp):
+        w = self.world
+        self.lit.remove(i)
+        self.spent.add(i)
+        for d in (self.flame_state, self.flame_at, self.flame_flee_time, self.flame_target, self.flame_timer):
+            d.pop(i, None)
+        self.flames_taken += 1
+        self.particles.emit(fp, 70, (0.15, 0.2, 0.15), (0, 0.6, 0), (1.6, 1.4, 1.6),
+                            (0.55, 0.8, 1.0, 1.0), 1.4, 0.07)
+        if self.flames_taken < self.flames_needed:
+            self.say(f"You took a soul flame  ({self.flames_taken} / {self.flames_needed})")
+        else:
+            self.say("All the flames are yours. Somewhere ahead, a gate groans open...", 5)
+            w.gate_unlocked = True
+
+    def free_sticks(self, near, min_dist=10.0):
+        w = self.world
+        return [k for k in range(len(w.sticks)) if k not in self.spent and k not in self.lit
+                and glm.length(w.sticks[k] - near) > min_dist]
+
+    def land_flame(self, i, j):
+        """Flame i (owned by stick i) settles on stick j."""
+        idx = self.lit.index(i)
+        for d in (self.flame_state, self.flame_at, self.flame_flee_time, self.flame_target, self.flame_timer):
+            d.pop(i, None)
+        self.lit[idx] = j
+        self.flame_state[j] = "rest"
+        self.flame_at[j] = self.stick_top(j)
+        self.flame_timer[j] = FLAME_JUMP
+        self.particles.emit(self.flame_at[j], 25, (0.1, 0.2, 0.1), (0, 0.8, 0), (0.6, 0.6, 0.6),
+                            (0.55, 0.8, 1.0, 0.9), 0.9, 0.06)
+
+    def jump_timer(self, i, dt, fp):
+        """While resting: every FLAME_JUMP s the flame jumps to another stand."""
+        self.flame_timer[i] = self.flame_timer.get(i, FLAME_JUMP) - dt
+        if self.flame_timer[i] > 0:
+            return
+        if glm.length(fp - self.player.pos) < FLAME_WAIT:            # you're close: it waits a moment
+            self.flame_timer[i] = 1.5
+            return
+        free = self.free_sticks(self.world.sticks[i])
+        if not free:
+            self.flame_timer[i] = FLAME_JUMP
+            return
+        self.particles.emit(fp, 25, (0.1, 0.2, 0.1), (0, 1.5, 0), (0.6, 0.6, 0.6), (0.55, 0.8, 1.0, 0.9), 0.9, 0.06)
+        self.land_flame(i, int(self.rng.choice(free)))
+
+    def flee_step(self, i, dt, fp, dist):
+        w, p = self.world, self.player
+        t = self.flame_flee_time[i] = self.flame_flee_time[i] + dt
+        if dist > 24.0:                                               # it got away: back to a stand
+            free = self.free_sticks(fp, 0.0) + [i]
+            near = min(free, key=lambda k: glm.length(w.sticks[k] - fp))
+            self.flame_state[i] = "return"
+            self.flame_target[i] = near
+            return
+        away = glm.vec3(fp.x - p.pos.x, 0, fp.z - p.pos.z)
+        away = away / max(glm.length(away), 1e-3)
+        side = glm.vec3(-away.z, 0, away.x)
+        weave = math.sin(t * 2.4 + i) * 0.35                         # it zig-zags a little
+        d = away + side * weave
+        # near the edge of the map it must not run into a corner: turn and run ALONG the
+        # edge instead (remove the outward part of the direction, keep the sideways part)
+        lo_x, hi_x, lo_z, hi_z = -w.L + 3, w.L - 3, -w.L + 3, w.gate.z - 5
+        for dist_to_edge, axis, sign in ((fp.x - lo_x, "x", -1), (hi_x - fp.x, "x", 1),
+                                         (fp.z - lo_z, "z", -1), (hi_z - fp.z, "z", 1)):
+            if dist_to_edge < 14.0:
+                k = 1.0 - dist_to_edge / 14.0                       # 0 far from the edge .. 1 at it
+                comp = getattr(d, axis) * sign
+                if comp > 0:                                         # heading out: take that part away
+                    setattr(d, axis, getattr(d, axis) - sign * comp * min(1.0, 0.4 + k))
+                other = "z" if axis == "x" else "x"                  # ...and run along the edge,
+                push = 1.0 if getattr(fp, other) >= getattr(p.pos, other) else -1.0   # away from the player
+                setattr(d, other, getattr(d, other) + push * k * 1.8)
+        if glm.length(d) < 0.5:                                      # cornered: slip past towards the middle
+            inward = glm.normalize(glm.vec3(-fp.x, 0, -fp.z))
+            d = inward + side * (1.0 if glm.dot(side, inward) >= 0 else -1.0) * 1.5
+        d = d / max(glm.length(d), 1e-3)
+        speed = FLEE_SPEED if t < FLEE_TIRES else max(3.0, FLEE_SPEED - (t - FLEE_TIRES) * 1.2)
+        q = fp + d * speed * dt                                       # a spirit: it flies through the trees
+        q.x = max(-w.L + 3, min(w.L - 3, q.x))
+        q.z = max(-w.L + 3, min(w.gate.z - 5, q.z))
+        h = w.ground(q.x, q.z) + 1.4 + 0.35 * math.sin(t * 3.1)
+        self.flame_at[i] = glm.vec3(q.x, h, q.z)
 
     def update_fires(self, dt):
         """Campfires are made of particles: flames (additive), embers, smoke."""
@@ -427,6 +521,13 @@ class Game:
         self.surge_end = self.surge_clock + (duration or float(self.rng.uniform(30, 50)))
         self.surge_next = None
         self.say("A cold fog rolls in... keep your lantern burning.", 4.5)
+        # something comes with the fog: a ghost rises somewhere out there and hunts you
+        if self.state == "play" and not any(getattr(c, "from_fog", False) for c in self.creatures):
+            g = Creature(self.player.pos, 4.6)
+            g.from_fog = True
+            g.teleport_far(self.player, self.world, self.rng, (22, 30))
+            g.delay = 2.5                                   # a moment of dread before it moves
+            self.creatures.append(g)
 
     def update_fog_surge(self, dt):
         self.surge_clock += dt
@@ -435,6 +536,9 @@ class Game:
         if self.surge_end is not None and self.surge_clock >= self.surge_end:
             self.surge_target, self.surge_end = 0.0, None
             self.say("The fog thins again.", 3.0)
+            for c in self.creatures:
+                if getattr(c, "from_fog", False):
+                    c.leaving = True                            # it melts back into the fog
             if self.rng.random() < 0.55:                      # maybe it comes back later
                 self.surge_next = self.surge_clock + float(self.rng.uniform(80, 160))
         # ease in and out over a few seconds (exponential smoothing)
@@ -465,6 +569,7 @@ class Game:
         self.time += dt
         self.fade += (self.fade_target - self.fade) * min(1.0, dt * 1.5)
         self.caught_flash = max(0.0, self.caught_flash - dt)
+        self.hit_flash = max(0.0, getattr(self, "hit_flash", 0.0) - dt * 1.2)
         for m in self.messages:
             m[1] -= dt
         self.messages = [m for m in self.messages if m[1] > 0]
@@ -551,6 +656,10 @@ class Game:
         for c in self.creatures:
             lit = self.creature_lit(c, light)
             c.update(dt, p, lit, w, self.rng)
+            if getattr(c, "leaving", False):
+                c.fade = max(0.0, c.fade - dt * 0.6)
+                c.respawning = 99.0
+                continue
             if c.active and c.fade > 0.2:
                 d = c.distance_to(p.pos)
                 nearest = min(nearest, d)
@@ -561,10 +670,20 @@ class Game:
                 if lit and self.rng.random() < dt * 30:      # it "burns" in the light
                     self.particles.emit(c.chest(), 1, (0.3, 0.8, 0.3), (0, 1.0, 0), (0.6, 0.6, 0.6),
                                         (1.0, 0.35, 0.15, 0.8), 0.8, 0.05)
-                if d < 1.6:                                  # its claws reach further than its body
+                if d < 1.6 and getattr(c, "from_fog", False) and c.respawning <= 0:
+                    # the fog ghost does not kill you: it tears away your lantern oil and vanishes
+                    p.battery = max(0.0, p.battery - 35.0)
+                    self.hit_flash = 1.0
+                    cam.shake = 1.5
+                    self.particles.emit(c.chest(), 80, (0.4, 0.8, 0.4), (0, 0.5, 0), (2.0, 1.5, 2.0),
+                                        (0.5, 0.75, 1.0, 0.8), 1.2, 0.09)
+                    c.respawning = 9.0                       # gone for a while, then it hunts again
+                    self.say("It tore at your lantern! Your oil spills into the dark...", 3.5)
+                elif d < 1.6 and not getattr(c, "from_fog", False):    # its claws reach further than its body
                     self.state = "caught"
                     self.caught_flash = 1.0
                     self.capture_mouse(False)
+        self.creatures = [c for c in self.creatures if not (getattr(c, "leaving", False) and c.fade <= 0.0)]
         self.danger = max(0.0, 1.0 - nearest / 16.0)
         cam.shake = max(0.0, (self.danger - 0.55) * 2.0)
 
@@ -921,7 +1040,7 @@ class Game:
         for i in self.lit:
             pulse = 0.7 + 0.3 * math.sin(self.time * 4)
             # flames outside the map are pinned to its edge, pointing the way
-            fp = w.sticks[i]
+            fp = self.flame_pos(i)
             off = glm.vec3(fp.x - p.pos.x, 0, fp.z - p.pos.z)
             d = max(glm.length(off), 1e-3)
             pos = p.pos + (off / d * R * 0.88 if d > R * 0.88 else off)
@@ -1002,6 +1121,9 @@ class Game:
             if getattr(self, "danger", 0) > 0:
                 beat = 0.6 + 0.4 * abs(math.sin(self.time * (3 + 5 * self.danger)))
                 h.fullscreen("vignette", (0.6, 0.0, 0.0, self.danger * beat))
+            if getattr(self, "hit_flash", 0) > 0:                   # the fog ghost struck: a cold flash
+                h.fullscreen("vignette", (0.55, 0.75, 1.0, self.hit_flash))
+                h.rect(0, 0, W, H, (0.6, 0.75, 1.0, 0.35 * self.hit_flash))
             pad = 24 * sc
             # chapter + keys (top left)
             h.text(f"{cfg['name']}  -  {cfg['subtitle']}", pad, H - pad - 22 * sc, 15,
