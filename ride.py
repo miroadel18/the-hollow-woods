@@ -489,7 +489,8 @@ class Ride:
             self.crashed += dt
             g.camera.shake = max(0.0, 2.2 - self.crashed * 1.5)
             if self.crashed > 3.2:
-                g.finish_ride()
+                g.finish_ride()             # loads the next chapter...
+                return                      # ...so nothing of the ride may run after this
             target = 0.0
         elif self.start_delay > 0:
             self.start_delay -= dt

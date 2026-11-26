@@ -627,6 +627,10 @@ class Game:
             self.level_time += dt
             self.ride.update(dt)
             return
+        if self.level_time == 0.0:                      # safety: every chapter starts at its own spawn point
+            w0 = self.world
+            if glm.length(glm.vec3(self.player.pos.x - w0.spawn.x, 0, self.player.pos.z - w0.spawn.z)) > 5.0:
+                self.player.pos = glm.vec3(w0.spawn.x, w0.walk_height(w0.spawn.x, w0.spawn.z), w0.spawn.z)
         self.update_fog_surge(dt)
         self.scares.update(dt)
 

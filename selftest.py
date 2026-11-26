@@ -116,6 +116,8 @@ def main():
     while game.state == "play":                 # ride to the end: it opens Chapter II by itself
         game.frame(1 / 30)
     print("  ride finished ->", game.cfg["name"])
+    sp, pp = game.world.spawn, game.player.pos
+    assert math.hypot(sp.x - pp.x, sp.z - pp.z) < 1.0, "after the ride the player must start at the chapter's spawn"
 
     # ---- chapter II: the creature --------------------------------------------
     game.advance()
