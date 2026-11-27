@@ -154,7 +154,8 @@ class Cloth:
 
     def _collide(self, body_inv, body, ellipse, ground):
         p = self.pos
-        local = np.hstack([p, np.ones((len(p), 1))]) @ body_inv.T
+        with np.errstate(all="ignore"):                  # numpy 2.0 on macOS: false matmul warnings
+            local = np.hstack([p, np.ones((len(p), 1))]) @ body_inv.T
         rx, rz = ellipse(local[:, 1])
         solid = rx > 0                                   # radius 0 = no body at this height
         rx, rz = np.where(solid, rx, 1.0), np.where(solid, rz, 1.0)
@@ -164,7 +165,8 @@ class Cloth:
             s = 1.0 / np.sqrt(np.maximum(k[inside], 1e-6))
             local[inside, 0] *= s
             local[inside, 2] *= s
-            p[:] = (local @ body.T)[:, :3]
+            with np.errstate(all="ignore"):
+                p[:] = (local @ body.T)[:, :3]
         g = ground(p[:, 0], p[:, 2]) + 0.03
         below = p[:, 1] < g
         p[below, 1] = g[below]

@@ -86,10 +86,11 @@ def transform(geometry, matrix):
     m = glm_to_numpy(matrix)
     v = vertices.copy()
     pos = np.hstack([v[:, 0:3], np.ones((len(v), 1), np.float32)])
-    v[:, 0:3] = (pos @ m.T)[:, 0:3]
-    # normals use the inverse-transpose of the 3x3 part (handles non-uniform scale)
-    normal_matrix = np.linalg.inv(m[0:3, 0:3]).T
-    n = v[:, 3:6] @ normal_matrix.T
+    with np.errstate(all="ignore"):                  # numpy 2.0 on macOS: false matmul warnings
+        v[:, 0:3] = (pos @ m.T)[:, 0:3]
+        # normals use the inverse-transpose of the 3x3 part (handles non-uniform scale)
+        normal_matrix = np.linalg.inv(m[0:3, 0:3]).T
+        n = v[:, 3:6] @ normal_matrix.T
     lengths = np.linalg.norm(n, axis=1, keepdims=True)
     v[:, 3:6] = n / np.maximum(lengths, 1e-8)
     return v, indices.copy()

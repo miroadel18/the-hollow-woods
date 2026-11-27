@@ -1314,9 +1314,11 @@ class Game:
                 h.fullscreen("vignette", (0.55, 0.75, 1.0, self.hit_flash))
                 h.rect(0, 0, W, H, (0.6, 0.75, 1.0, 0.35 * self.hit_flash))
             pad = 24 * sc
+            film = self.ride is not None                           # the ride is a film: no game HUD
             # chapter + keys (top left)
-            h.text(f"{cfg['name']}  -  {cfg['subtitle']}", pad, H - pad - 22 * sc, 15,
-                   (0.85, 0.85, 0.85, 0.85))
+            if not film:
+                h.text(f"{cfg['name']}  -  {cfg['subtitle']}", pad, H - pad - 22 * sc, 15,
+                       (0.85, 0.85, 0.85, 0.85))
             need = self.flames_needed if self.ride is None else 0
             ix = pad
             for i in range(need):
@@ -1329,7 +1331,7 @@ class Game:
             if self.ride is None:
                 h.text("SOUL FLAMES", ix + 8 * sc, H - pad - 60 * sc, 15, (0.7, 0.85, 1.0, 0.9))
             # lantern OIL (bottom left): a thin amber bar that dims and flickers red when low
-            bw, bh = 220 * sc, 12 * sc
+            bw, bh = (220 if not film else 0) * sc, 12 * sc
             bx, by = pad, pad + 26 * sc
             b = p.battery / 100
             if b > 0.3:
@@ -1337,14 +1339,19 @@ class Game:
             else:
                 flick = 0.6 + 0.4 * abs(math.sin(self.time * 6))
                 col = (0.95, 0.3, 0.12, 0.95 * flick)
-            h.rect(bx, by, bw, bh, (0.05, 0.03, 0.01, 0.55))
-            h.rect(bx + 2 * sc, by + 2 * sc, (bw - 4 * sc) * b, bh - 4 * sc, col)
-            h.frame(bx, by, bw, bh, (0.75, 0.6, 0.4, 0.55), max(1, int(1 * sc)))
-            state = "lit" if (p.light_on and p.battery > 0) else "dark"
-            h.text(f"LANTERN OIL  {int(p.battery)}%   ({state})", bx, by + bh + 6 * sc, 13, (0.95, 0.85, 0.7, 0.85))
-            h.rect(bx, pad, bw * p.stamina / 100, 5 * sc, (0.7, 0.75, 0.9, 0.6))   # stamina
-            # crosshair
-            h.rect(W / 2 - 2 * sc, H / 2 - 2 * sc, 4 * sc, 4 * sc, (1, 1, 1, 0.35))
+            if not film:
+                h.rect(bx, by, bw, bh, (0.05, 0.03, 0.01, 0.55))
+                h.rect(bx + 2 * sc, by + 2 * sc, (bw - 4 * sc) * b, bh - 4 * sc, col)
+                h.frame(bx, by, bw, bh, (0.75, 0.6, 0.4, 0.55), max(1, int(1 * sc)))
+                state = "lit" if (p.light_on and p.battery > 0) else "dark"
+                h.text(f"LANTERN OIL  {int(p.battery)}%   ({state})", bx, by + bh + 6 * sc, 13, (0.95, 0.85, 0.7, 0.85))
+                h.rect(bx, pad, bw * p.stamina / 100, 5 * sc, (0.7, 0.75, 0.9, 0.6))   # stamina
+                h.rect(W / 2 - 2 * sc, H / 2 - 2 * sc, 4 * sc, 4 * sc, (1, 1, 1, 0.35))   # crosshair
+            else:
+                # CINEMA BARS: black bands top and bottom (a 2.35 : 1 film frame)
+                bar = H * 0.12 * self.ride.bars
+                h.rect(0, 0, W, bar, (0, 0, 0, 1))
+                h.rect(0, H - bar, W, bar, (0, 0, 0, 1))
             # minimap frame + label
             if minimap:
                 x0, y0, size = minimap
@@ -1359,7 +1366,8 @@ class Game:
             if self.caption is not None:                               # the spirit speaks (subtitles)
                 text, left = self.caption
                 a = min(1.0, left, 7.0 - left + 0.2)
-                h.text(text, W / 2, H * 0.1, 21, (0.75, 0.88, 1.0, a), anchor="center", kind="note")
+                y_sub = H * 0.05 if self.ride is not None else H * 0.1      # in the film: inside the lower bar
+                h.text(text, W / 2, y_sub, 21, (0.75, 0.88, 1.0, a), anchor="center", kind="note")
             y = H * 0.78
             for text, left in self.messages:
                 a = min(1.0, left)

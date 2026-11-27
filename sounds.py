@@ -158,6 +158,12 @@ def make_bank(seed=7):
     saw = np.mod(np.cumsum(creak_f) / RATE, 1.0) * 2 - 1
     S["creak"] = saw * stick / (stick.max() + 1e-9) * env(m, 0.05, 0.5) * 0.8
 
+    # wheels SCREECHING on the rail in a sharp curve: a high squeal that wavers + grinding noise
+    m = int(1.6 * RATE)
+    f = 2300 + 260 * np.sin(np.arange(m) / RATE * 9.0) + 120 * np.sin(np.arange(m) / RATE * 23.0)
+    squeal = tone([f, f * 1.505], 1.6) * 0.6 + shaped_noise(1.6, band(2500, 7000, 2.0), rng) * 0.5
+    S["screech"] = squeal * env(m, 0.08, 0.7, 0.3) * slow_lfo(m, 6.0, 0.4)
+
     m = int(0.5 * RATE)
     S["pop"] = shaped_noise(0.5, band(1500, 8000), rng) * env(m, 0.001, 0.05) + tone([1200], 0.5) * env(m, 0.001, 0.03) * 0.4
 

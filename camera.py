@@ -75,7 +75,11 @@ class ThirdPersonCamera:
             self.position += glm.vec3(math.sin(self.time * 53) * s, math.sin(self.time * 61) * s, 0)
 
     def view_matrix(self):
-        return glm.lookAt(self.position, self.position + self.front, glm.vec3(0, 1, 0))
+        up = glm.vec3(0, 1, 0)
+        roll = getattr(self, "roll", 0.0)                 # the trailer ride leans the camera in curves
+        if roll:
+            up = glm.vec3(glm.rotate(glm.mat4(1.0), roll, self.front) * glm.vec4(up, 0.0))
+        return glm.lookAt(self.position, self.position + self.front, up)
 
     def projection(self, aspect):
         return glm.perspective(glm.radians(self.fov), aspect, 0.1, 700.0)

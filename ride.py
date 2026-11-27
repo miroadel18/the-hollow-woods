@@ -1,22 +1,24 @@
 """ride.py - THE CROSSING: the trailer ride between Chapter I and Chapter II.
 
-The wraith rides an open trailer along an old mountain railway: a ledge cut
-into the cliffs, a long stone bridge over the fog-filled gorge, another
-ledge, and a second bridge that collapses behind you, to the foot of the
-castle's mountain.  You can look around freely but cannot leave the trailer.
+A short FILM you sit inside: the wraith rides an old mine cart down a mountain
+line, along cliff ledges and over two bridges with sharp, fast turns, through
+thick fog.  Black cinema bars frame the screen, the spirit's words appear as
+subtitles in them, and at key moments the camera turns by itself to SHOW you
+something (a castle in the fog, a white lady on the bridge, the bridge falling
+behind you).  You can still look around with the mouse.
 
 Graphics ideas used here:
-  * the TRACK is a Catmull-Rom spline resampled by ARC LENGTH, so the trailer
-    moves at a true speed in metres per second; the trailer's matrix is built
-    from the spline's tangent (yaw + pitch) and its curvature (the bank in turns)
-  * HIERARCHY: the player stands ON the trailer: player = trailer matrix x offset
-  * the bridge pieces that fall are separate meshes with their own matrices
-    (falling + tumbling = translation x rotation around their own centre)
-  * the dragon that flies over casts an ANALYTIC "BLOB" SHADOW computed in the
-    fragment shader (lighting.glsl), so it lands on whatever is under it
-  * DEMENTOR-like figures: their robes are cloth simulations (cloth.py), with
-    an upward "underwater" drift; only the nearest few are simulated
-  * a scripted timeline (events at distances along the track), narration captions
+  * the TRACK is a Catmull-Rom spline resampled by ARC LENGTH (true speed in m/s);
+    the cart's matrix comes from the tangent (yaw, pitch) and the curvature (lean)
+  * the cart's MOTION is a set of damped SPRINGS: it leans into curves and swings
+    back, gets small vertical kicks at the rail joints and sideways knocks in sharp
+    curves - realistic jolts, never a random camera shake
+  * HIERARCHY: the player stands IN the cart: player = cart matrix x offset;
+    the camera ROLLS with the cart (camera.py)
+  * falling bridge pieces: translation x rotation around their own centre
+  * the dragon's shadow: an ANALYTIC "BLOB" SHADOW in the fragment shader
+  * imported models (models.py): the cart, cliffs, lamp posts, towers, a far
+    castle, and the ghosts made in Blender (tools/blender/ghosts.py)
 """
 import math
 
@@ -24,32 +26,35 @@ import glm
 import numpy as np
 
 import meshes as M
+import models
 from characters import Part, Dragon
-from cloth import Cloth
 from world import World, T, UP
 
 IDENTITY = glm.mat4(1.0)
 X, Y, Z = glm.vec3(1, 0, 0), glm.vec3(0, 1, 0), glm.vec3(0, 0, 1)
 
 # (x, y, z, kind)  kind: L = ledge on the mountainside, B = bridge over the gorge
+# Sharp turns on purpose: an S-curve on the first bridge, a HAIRPIN around a rock
+# spur, and a zig-zag over the second bridge (the one that collapses).
 CONTROL = [
-    (110, 0.0, -160, "L"), (110, 0.0, -125, "L"), (116, 0.5, -60, "L"), (114, 1.0, 0, "L"),
-    (100, 1.5, 32, "L"), (76, 2.0, 43, "B"), (20, 2.5, 51, "B"), (-40, 3.0, 47, "B"),
-    (-80, 3.5, 54, "L"), (-108, 4.0, 86, "L"), (-112, 4.5, 125, "L"), (-95, 5.0, 158, "L"),
-    (-68, 5.5, 176, "B"), (-10, 6.0, 188, "B"), (40, 6.5, 193, "L"), (66, 7.0, 197, "L"),
+    (110, 0.0, -170, "L"), (110, 0.0, -140, "L"), (111, -0.5, -100, "L"), (106, -1.5, -62, "L"),
+    (96, -2.5, -32, "B"), (70, -4.0, -12, "B"), (44, -4.5, -24, "B"), (18, -3.5, -8, "B"),
+    (-6, -2.5, 18, "L"), (-24, -2.0, 36, "L"), (-44, -1.5, 52, "L"), (-58, -1.0, 74, "L"),
+    (-48, -0.5, 94, "L"), (-24, 0.0, 98, "L"), (2, 0.5, 106, "B"), (22, 0.0, 128, "B"),
+    (6, -1.0, 150, "B"), (-12, -1.5, 168, "B"), (6, -1.0, 190, "B"), (30, 0.0, 202, "L"),
+    (58, 0.5, 210, "L"), (80, 1.0, 214, "L"),
 ]
 
 # what the spirit says during the ride: (distance in metres along the track, text)
 # PLACEHOLDER lines - the real story is written at the end of the project
 NARRATION = [
-    (12, "The flames you carry are warm with my memory... Can you hear me, little lantern?"),
-    (75, "Good. Then listen. This line once carried the living up to the castle."),
-    (150, "Now it carries only the lost. Like you. Like me."),
-    (225, "Look north, through the fog. There it is... my prison."),
-    (330, "They are watching you. Do not look at them for long."),
-    (430, "They were travellers once. The castle took their faces, then their names."),
-    (520, "This bridge remembers every weight it carried. It will not hold yours for long."),
-    (640, "We are close now. When we stop... speak to me. I will hear you."),
+    (14, "The flames you carry are warm with my memory... Can you hear me, little lantern?"),
+    (90, "Good. Then listen. This line once carried the living up to the castle."),
+    (165, "There - in the fog. Another castle. They say it sank into the mist with everyone inside."),
+    (265, "Now the line carries only the lost. Like you. Like me."),
+    (345, "Do you see her? Do not look into her eyes."),
+    (440, "This bridge remembers every weight it carried. It will not hold yours for long."),
+    (560, "We are close now. When we stop... speak to me. I will hear you."),
 ]
 
 
@@ -150,6 +155,7 @@ class RideWorld(World):
         self._build_ledges()
         self._build_bridges()
         self._build_stations()
+        self._build_set_pieces()
         self._build_backdrop()
         self._finish()
 
@@ -177,11 +183,25 @@ class RideWorld(World):
         return glm.rotate(T(p.x, p.y, p.z), self.track.yaw(s), UP)
 
     def outward(self, s):
-        """+1 or -1: which local x side points away from the gorge (towards the mountain)."""
-        p = self.track.pos(s)
-        radial = glm.vec3(p.x, 0, p.z)
-        left = glm.vec3(math.cos(self.track.yaw(s)), 0, -math.sin(self.track.yaw(s)))  # local +x
-        return 1.0 if glm.dot(radial, left) > 0 else -1.0
+        """+1 or -1: which local x side is the MOUNTAIN.  On a ledge the rock wall is on the
+        inside of the bend (the track is cut into the mountainside); on straight parts
+        it is the side away from the middle of the gorge (x = 0)."""
+        tr = self.track
+        k = float(np.mean(tr.curv[tr.i(s - 6):tr.i(s + 6) + 1]))
+        if abs(k) > 0.004:
+            return -1.0 if k > 0 else 1.0
+        p = tr.pos(s)
+        left = glm.vec3(math.cos(tr.yaw(s)), 0, -math.sin(tr.yaw(s)))            # local +x
+        return 1.0 if glm.dot(glm.vec3(p.x, 0, p.z), left) > 0 else -1.0
+
+    def prop(self, name, pos, yaw, scale, tint=(1, 1, 1), fog_scale=1.0, height=None):
+        """Place an imported model (models.py) at pos; height: wanted height in metres."""
+        model = models.get(name, self.tex["white"])
+        if height is not None:
+            scale = height / max(model.size.y, 1e-6)
+        m = glm.scale(glm.rotate(T(pos.x, pos.y, pos.z), yaw, UP), glm.vec3(scale))
+        self.props.append(models.Prop(model, m, scale, tint, fog_scale, pos=glm.vec3(pos), yaw=yaw))
+        return model
 
     def _in_collapse(self, s):
         return self.collapse[0] <= s <= self.collapse[1]
@@ -229,20 +249,30 @@ class RideWorld(World):
                 p = tr.pos(s)
                 self.add("stone", M.transform(M.box(4.0, 0.35, 4.2, uv_scale=0.4), T(0, -0.17, 0, m)))   # track bed
                 self.add("stone", M.transform(M.box(13.0, 30.0, 4.4, uv_scale=0.08), T(o * 4.0, -15.4, 0, m)))  # shelf
-                if rng.random() < 0.85:                                     # the cliff wall
-                    h = float(rng.uniform(5, 16))
-                    w = glm.rotate(T(o * float(rng.uniform(8.0, 10.5)), h / 2 - 1.0, 0, m), float(rng.uniform(-0.2, 0.2)), UP)
-                    self.add("stone", M.transform(M.box(float(rng.uniform(3, 6)), h, float(rng.uniform(4, 7)), uv_scale=0.2), w))
                 if rng.random() < 0.5:                                      # loose rocks on the shelf
                     q = T(o * float(rng.uniform(3.0, 6.5)), 0.1, float(rng.uniform(-2, 2)), m)
                     r = float(rng.uniform(0.3, 0.9))
                     self.add("stone", M.transform(M.sphere(1.0, 8, 5), glm.scale(q, glm.vec3(r * 1.3, r * 0.7, r))))
-                if rng.random() < 0.18:                                     # mountains behind
-                    q = glm.vec3(m * glm.vec4(o * float(rng.uniform(22, 50)), 0, 0, 1))
-                    hgt = float(rng.uniform(45, 95))
-                    self.add("stone", M.transform(M.cone(float(rng.uniform(14, 30)), hgt, 7, uv_repeat=(6, 5)),
-                                                  glm.rotate(T(q.x, p.y - 60 + hgt * 0.15, q.z), float(rng.uniform(0, 6)), UP)))
                 s += 4.0
+            # the cliff: big rock models (tools/blender/castle.py made them light) on the mountain side
+            s = s0
+            while s < s1:
+                m = self.frame(s)
+                o = self.outward(s)
+                q = glm.vec3(m * glm.vec4(o * float(rng.uniform(9.0, 12.0)), -6.0, 0, 1))
+                self.prop("cliff_game", q, float(rng.uniform(0, 6.28)), float(rng.uniform(0.45, 0.7)),
+                          tint=(0.75, 0.75, 0.78))
+                s += float(rng.uniform(14, 20))
+            # old wooden lamp posts along the ledge, each with a warm light
+            s = s0 + 10
+            while s < s1 - 5:
+                m = self.frame(s)
+                o = self.outward(s)
+                q = glm.vec3(m * glm.vec4(o * 3.1, 0.0, 0, 1))
+                yaw = self.track.yaw(s) + (math.pi / 2 if o > 0 else -math.pi / 2)
+                self.prop("lamp post", q, yaw, 1.0, height=3.4, tint=(0.8, 0.75, 0.7))
+                self.point_lights.append(("lamp", glm.vec3(m * glm.vec4(o * 2.4, 3.05, 0, 1))))
+                s += 38.0
 
     def _build_bridges(self):
         """Stone bridges over the gorge: a deck, broken parapets, tall pillars going
@@ -318,102 +348,90 @@ class RideWorld(World):
             del piece["geos"]
 
 
+    def _build_set_pieces(self):
+        """Gothic towers on the rock spurs and the far castle in the fog (story)."""
+        tr, rng = self.track, self.rng
+        # a tower in the middle of the hairpin, and two standing on rocks in the gorge
+        for s_at, side, dist, h in ((tr.length * 0.36, -1, 26, 26), (tr.length * 0.16, 1, 38, 22),
+                                    (tr.length * 0.74, -1, 34, 30)):
+            m = self.frame(s_at)
+            q = glm.vec3(m * glm.vec4(side * self.outward(s_at) * dist, -14.0, 0, 1))
+            self.prop("cliff_game", glm.vec3(q.x, q.y - 30.0, q.z), float(rng.uniform(0, 6.28)), 1.0,
+                      tint=(0.55, 0.55, 0.58), fog_scale=0.6)                              # the rock it stands on
+            self.prop("gothic_tower_game", glm.vec3(q.x, q.y + 12.0, q.z), float(rng.uniform(0, 6.28)), 1.0,
+                      height=h, tint=(0.45, 0.45, 0.5), fog_scale=0.6)
+        # the far castle: on a crag in the fog beside the first bridge
+        b1 = tr.ranges("B")[0]
+        m = self.frame((b1[0] + b1[1]) / 2)
+        side = -self.outward((b1[0] + b1[1]) / 2)
+        q = glm.vec3(m * glm.vec4(side * 150.0, 0, 40.0, 1))
+        self.far_castle = glm.vec3(q.x, q.y + 40, q.z)
+        # its crag: two huge cliff rocks, one on the other, the top one wide enough for the castle
+        self.prop("cliff_game", glm.vec3(q.x, q.y - 95.0, q.z), 0.4, 2.6, tint=(0.5, 0.5, 0.54), fog_scale=0.28)
+        self.prop("cliff_game", glm.vec3(q.x + 6, q.y - 40.0, q.z - 4), 2.2, 2.2, tint=(0.5, 0.5, 0.54), fog_scale=0.28)
+        self.prop("fantastic_castle_game", glm.vec3(q.x, q.y + 46.0, q.z), float(rng.uniform(0, 6.28)), 1.0,
+                  height=58.0, tint=(0.38, 0.38, 0.44), fog_scale=0.28)
+
+
 # ======================================================================
-class Dementor:
-    """A tall faceless figure in a ragged cloak, floating.  A deep hood with only
-    darkness inside, thin bony arms, and a long robe that ripples as if under water."""
-    ARC = [(math.sin(a) * 0.4, 0.0, -math.cos(a) * 0.32) for a in np.linspace(-2.9, 2.9, 10)]
+class StoryGhost:
+    """A ghost beside the line: the WHITE LADY (made in Blender, arms held out) or the
+    GHOST DAUGHTER (Sketchfab).  Floats, bobs, fades in out of the fog as you come
+    near, and turns slowly to watch you pass.  Drawn see-through with a cold rim glow."""
+    LADY = None
 
-    def __init__(self, pos, rng, height=3.2, drifter=False, floating=True):
-        self.home = glm.vec3(pos)
-        self.pos = glm.vec3(pos)
-        self.yaw = float(rng.uniform(0, 6.28))
-        self.h = height
-        self.phase = float(rng.uniform(0, 100))
-        self.drifter = drifter
-        self.floating = floating
-        self.cloth = None
-        self.cloth_time = None
-        self.fade = 1.0
+    def __init__(self, kind, pos, yaw, scale=1.0, drifter=False):
+        self.kind, self.home, self.pos = kind, glm.vec3(pos), glm.vec3(pos)
+        self.yaw, self.scale, self.drifter = yaw, scale, drifter
+        self.phase = (pos.x * 0.37 + pos.z * 0.11) % 6.28
+        self.fade = 0.0
+        self.gone = False
         self.raise_arms = 0.0
-        arc = np.array(self.ARC)
-        self.robe_width = float(np.linalg.norm(np.diff(arc, axis=0), axis=1).sum())
-
-    def body(self, t):
-        bob = 0.25 * math.sin(t * 0.6 + self.phase)
-        root = glm.rotate(T(self.pos.x, self.pos.y + bob, self.pos.z), self.yaw, UP)
-        return glm.rotate(root, 0.12 + 0.05 * math.sin(t * 0.4 + self.phase), X)     # bent forward
 
     def update(self, dt, t, target, track_point):
         to = target - self.pos
         d = glm.length(glm.vec3(to.x, 0, to.z))
-        if d < 70:                                                    # it turns to watch you pass
+        if d < 60:
             want = math.atan2(to.x, to.z)
             diff = (want - self.yaw + math.pi) % (2 * math.pi) - math.pi
-            self.yaw += diff * min(1.0, dt * 0.8)
-        if self.drifter and d < 40 and track_point is not None:      # some drift towards the rails
-            goal = track_point + glm.normalize(self.home - track_point) * 3.5
+            self.yaw += diff * min(1.0, dt * 0.7)
+        if self.drifter and d < 35 and track_point is not None:          # it drifts towards the rails
+            goal = track_point + glm.normalize(self.home - track_point) * 3.0
             goal.y = self.home.y
-            self.pos += (goal - self.pos) * min(1.0, dt * 0.25)
+            self.pos += (goal - self.pos) * min(1.0, dt * 0.3)
+        want = 0.0 if self.gone else (1.0 if d < 55 else 0.0)
+        self.fade += (want - self.fade) * min(1.0, dt * (1.2 if want > self.fade else 2.0))
         return d
 
-    def update_cloth(self, t, active):
-        if not active:
-            self.cloth = None
-            return
-        sh = self.h
-        bm = np.array(T(0, sh * 0.78, 0, self.body(t)), dtype=np.float64)
-        anchors = (np.array([[*p, 1.0] for p in self.ARC]) @ bm.T)[:, :3]
-        if self.cloth is None:
-            self.cloth = Cloth(cols=10, rows=12, length=sh * 0.85, width_top=self.robe_width, flare=1.8,
-                               rng=np.random.default_rng(int(self.phase * 10)), tatter=0.5, stiffness=3, drag=0.5)
-            self.cloth_time = t
-        dt = min(max(t - self.cloth_time, 1e-3), 0.05)
-        self.cloth_time = t
-        # "under water": a slow swirling current with an upward lift
-        wind = (0.7 * math.sin(t * 0.5 + self.phase), 2.6, 0.7 * math.cos(t * 0.37 + self.phase))
-        no_ground = lambda x, z: np.full_like(np.asarray(x, float), -1e4)
-        ell = lambda y: (np.where((y > -sh) & (y < 0.1), 0.24, 0.0), np.where((y > -sh) & (y < 0.1), 0.2, 0.0))
-        self.cloth.step(dt, anchors, wind, np.linalg.inv(bm), bm, ell, no_ground)
-
-    def parts(self, t, alpha):
-        out = []
-        robe = (0.035, 0.035, 0.042)
-        bone = (0.33, 0.33, 0.3)
-        a = alpha * self.fade
-        b = self.body(t)
-        sh = self.h * 0.78                                            # shoulder height
-        if self.cloth is not None and self.cloth.pos is not None:
-            out.append(Part(self.cloth.upload(), IDENTITY, "wool", robe, alpha=a))
-        else:                                                         # far away: a simple cone robe
-            sway = math.sin(t * 0.7 + self.phase) * 0.08
-            out.append(Part("cloak", glm.scale(glm.rotate(T(0, sh - self.h * 0.95, 0, b), sway, Z),
-                                                glm.vec3(1.5, self.h * 0.95, 1.3)), "wool", robe, alpha=a))
-        out.append(Part("sphere", glm.scale(T(0, sh, 0, b), glm.vec3(0.95, 0.3, 0.6)), "wool", robe, alpha=a))
-        hood = glm.rotate(T(0, sh + 0.32, 0.12, b), 0.35 + 0.1 * math.sin(t * 0.5 + self.phase), X)
-        out.append(Part("sphere", glm.scale(hood, glm.vec3(0.62, 0.78, 0.7)), "wool", robe, alpha=a))
-        out.append(Part("cone", glm.scale(glm.rotate(T(0, 0.15, -0.18, hood), -0.9, X), glm.vec3(0.55, 0.6, 0.55)),
-                        "wool", robe, alpha=a))
-        out.append(Part("sphere", glm.scale(T(0, -0.05, 0.26, hood), glm.vec3(0.4, 0.52, 0.2)), "white",
-                        (0, 0, 0), alpha=a))                         # the empty, black opening
-        for side in (1, -1):                                          # long thin arms, bony hands
+    def parts(self, t, game):
+        a = 0.78 * self.fade
+        if a < 0.01:
+            return []
+        bob = 0.3 * math.sin(t * 0.9 + self.phase)
+        root = glm.rotate(T(self.pos.x, self.pos.y + 0.4 + bob, self.pos.z), self.yaw, UP)
+        root = glm.rotate(root, 0.05 * math.sin(t * 0.6 + self.phase), Z)
+        pale, glow = (0.86, 0.88, 0.92), (0.1, 0.12, 0.15)
+        if self.kind == "daughter":
+            model = models.get("ghost daughter", game.tex["white"])
+            m = glm.scale(root, glm.vec3(self.scale * 1.75 / model.size.y))
+            return [Part(mesh, m, mat.albedo, (0.9, 0.92, 0.96), glow, alpha=a) for mesh, mat in model.parts]
+        L = StoryGhost.LADY
+        body = glm.scale(root, glm.vec3(self.scale))
+        out = [Part(L["body"], body, "white", pale, glow, alpha=a)]
+        for side in (1, -1):
             up = self.raise_arms
-            s1 = glm.rotate(T(0.4 * side, sh - 0.05, 0.05, b), -0.25 - 2.0 * up + 0.12 * math.sin(t * 0.8 + side), X)
-            s1 = glm.rotate(s1, (0.15 + 0.35 * up) * side, Z)
-            out.append(Part("cap_sleeve2", glm.scale(s1, glm.vec3(1.1, 1.9, 1.1)), "wool", robe, alpha=a))
-            el = glm.rotate(T(0, -0.7, 0, s1), -0.3 - 0.2 * math.sin(t * 0.6 + side), X)
-            out.append(Part("cyl", glm.scale(T(0, -0.55, 0, el), glm.vec3(0.05, 0.55, 0.05)), "stone", bone, alpha=a))
-            hand = T(0, -0.58, 0, el)
-            for k in range(3):
-                f = glm.rotate(glm.rotate(T((k - 1) * 0.03, 0, 0, hand), (k - 1) * 0.18, Z), 0.25, X)
-                out.append(Part("cyl", glm.scale(T(0, -0.26, 0, f), glm.vec3(0.012, 0.26, 0.012)), "stone", bone, alpha=a))
+            sh = glm.rotate(T(side * 0.16, 1.38, 0, body), side * (0.75 + 0.6 * up), Z)
+            sh = glm.rotate(sh, -0.5 * up + 0.08 * math.sin(t * 0.8 + side), X)
+            if side == -1:
+                sh = glm.scale(sh, glm.vec3(-1, 1, 1))
+            out.append(Part(L["arm"], sh, "white", pale, glow, alpha=a))
         return out
 
 
 # ======================================================================
 class Ride:
-    BASE_SPEED = 7.5
-    BURST_SPEED = 14.0
+    BASE_SPEED = 11.0
+    BURST_SPEED = 16.0
 
     def __init__(self, game):
         self.game = game
@@ -422,73 +440,105 @@ class Ride:
         self.track = tr
         self.s = 4.0
         self.speed = 0.0
-        self.start_delay = 2.5                       # a moment on the platform before the jolt
+        self.start_delay = 3.0                       # a moment on the platform before it rolls
         self.time = 0.0
         self.narr_i = 0
         self.next_clack = 11.0
         self.pending = []                            # [(time, sound, volume)]
         self.creak_timer = 3.0
+        self.screech_cool = 0.0
         self.crashed = None
         self.prev_yaw = tr.yaw(self.s)
-        self.bank = 0.0
         self.wheel = 0.0
         self.torch = glm.vec3(0)
         self.torch_power = 1.0
+        # the cart's motion: damped SPRINGS (lean in curves, bumps, knocks)
+        self.lean, self.lean_v = 0.0, 0.0
+        self.pitch_k, self.pitch_v = 0.0, 0.0
+        self.bump, self.bump_v = 0.0, 0.0
+        self.sway, self.sway_v = 0.0, 0.0
+        self.bars = 0.0                              # the black cinema bars (0..1)
         b1, b2 = tr.ranges("B")
-        self.reveal = (b1[0] + 15, b1[0] + 75, b1[1] - 25)          # fog thins, holds, closes again
-        self.dragon_s = b1[1] + 70
+        self.reveal = (b1[0] - 10, b1[0] + 30, b1[1] + 10)               # fog thins: the far castle
+        self.dragon_s = b1[1] + 40
         self.dragon_done = False
-        self.burst = (self.world.collapse[0] - 10, self.world.collapse[1] + 25)
-        self.spirit_s = tr.ranges("L")[1][1] - 40                   # on the rails, near the end of the west ledge
+        self.burst = (self.world.collapse[0] - 8, self.world.collapse[1] + 20)
+        hair = tr.ranges("L")[1]
+        self.spirit_s = b2[0] + 12                                        # the lady on the rails
         self.collapse_warned = False
+        # camera SHOTS: (from s, to s, what to look at, how strongly)
+        far = self.world.far_castle
+        self.shots = [
+            (4.0, 22.0, lambda: self.cart_point(0.0, 1.2, 0.0), 1.0, "front"),
+            (self.reveal[0] + 5, self.reveal[1] + 25, lambda: far, 1.0, None),
+            (self.spirit_s - 32, self.spirit_s - 3, lambda: self.spirit.pos + glm.vec3(0, 1.4, 0), 1.0, None),
+            (self.world.collapse[0] + 18, self.world.collapse[0] + 48,
+             lambda: tr.pos(self.world.collapse[0] + 4) - glm.vec3(0, 6, 0), 0.9, None),
+            (tr.length - 70, tr.length - 8, lambda: self.game.world.castle_center, 0.8, None),
+        ]
+        # the ghosts along the line (the white lady and the ghost daughter)
         rng = np.random.default_rng(9)
-        self.dementors = []
-        s = b1[0] - 30
-        while s < b2[1]:
-            p = tr.pos(s)
+        self.ghosts = []
+        s = 60.0
+        while s < tr.length - 40:
             m = self.world.frame(s)
             o = self.world.outward(s)
             bridge = tr.kind[tr.i(s)] == "B"
             if bridge:
                 side = 1.0 if rng.random() < 0.5 else -1.0
-                q = glm.vec3(m * glm.vec4(side * float(rng.uniform(6, 14)), float(rng.uniform(0.0, 4.0)), 0, 1))
-            elif rng.random() < 0.65:                                     # over the drop, on the gorge side
-                q = glm.vec3(m * glm.vec4(-o * float(rng.uniform(5, 12)), float(rng.uniform(0.0, 3.0)), 0, 1))
-            else:                                                         # standing on the rocks above
-                q = glm.vec3(m * glm.vec4(o * float(rng.uniform(8, 10)), float(rng.uniform(5, 9)), 0, 1))
-            if abs(s - self.spirit_s) > 30:
-                self.dementors.append(Dementor(q, rng, float(rng.uniform(2.9, 3.6)), drifter=rng.random() < 0.3))
-            s += float(rng.uniform(15, 28))
+                q = glm.vec3(m * glm.vec4(side * float(rng.uniform(5.5, 11)), float(rng.uniform(-1.0, 2.5)), 0, 1))
+            else:                                                         # over the drop, on the gorge side
+                q = glm.vec3(m * glm.vec4(-o * float(rng.uniform(5, 10)), float(rng.uniform(-0.5, 2.0)), 0, 1))
+            if abs(s - self.spirit_s) > 25:
+                kind = "lady" if rng.random() < 0.55 else "daughter"
+                self.ghosts.append(StoryGhost(kind, q, float(rng.uniform(0, 6.28)), float(rng.uniform(1.0, 1.25)),
+                                              drifter=rng.random() < 0.3))
+            s += float(rng.uniform(32, 48))
         sp = tr.pos(self.spirit_s)
-        self.spirit = Dementor(sp + glm.vec3(0, 0.6, 0), rng, 3.8)
-        self.spirit.yaw = tr.yaw(self.spirit_s) + math.pi                # facing the trailer
+        self.spirit = StoryGhost("lady", sp + glm.vec3(0, 1.3, 0), tr.yaw(self.spirit_s) + math.pi, 1.6)   # floating over the rails
         self.spirit_hit = False
-        self.dementors.append(self.spirit)
-        game.camera.yaw = tr.yaw(self.s)
-        game.camera.pitch = -0.05
-        game.camera.distance = game.camera.current = 4.6
+        self.ghosts.append(self.spirit)
+        if StoryGhost.LADY is None:
+            get = lambda n: models.get("ghost_lady_" + n, game.tex["white"], keep_origin=True).parts[0][0]
+            StoryGhost.LADY = {"body": get("body"), "arm": get("arm")}
+        cart = models.get("rail_cart_game", game.tex["white"])
+        self.cart_scale = 2.55 / cart.size.z                              # 2.55 m long
+        self.cart_model = cart
+        game.camera.yaw = tr.yaw(self.s) + math.pi                       # the first shot: from the front
+        game.camera.pitch = -0.1
+        game.camera.distance = game.camera.current = 5.2
         game.fog_mult = 1.0
         game.frost = 0.0
+        game.camera.roll = 0.0
 
     # ------------------------------------------------------------------
+    def cart_point(self, x, y, z):
+        return glm.vec3(self.trailer_matrix() * glm.vec4(x, y, z, 1))
+
     def trailer_matrix(self):
         tr = self.track
         p = tr.pos(self.s)
         f = tr.fwd(self.s)
         pitch = math.asin(max(-1.0, min(1.0, f.y)))
-        m = glm.rotate(T(p.x, p.y + 0.2, p.z), tr.yaw(self.s), UP)
-        m = glm.rotate(m, -pitch, X)
-        jolt = 0.012 * math.sin(self.time * 23) * min(1.0, self.speed / 6)          # rail joints
-        return glm.rotate(T(0, jolt, 0, m), self.bank, Z)
+        m = glm.rotate(T(p.x, p.y + 0.12 + self.bump, p.z), tr.yaw(self.s), UP)
+        m = glm.rotate(m, -pitch + self.pitch_k, X)
+        m = T(self.sway, 0, 0, m)
+        return glm.rotate(m, self.lean, Z)
+
+    def spring(self, x, v, target, dt, stiff, damp):
+        a = (target - x) * stiff - v * damp
+        v += a * dt
+        return x + v * dt, v
 
     def update(self, dt):
         g, tr = self.game, self.track
         self.time += dt
+        rng = g.rng
         # ---- speed along the track ------------------------------------------
         if self.crashed is not None:
             self.crashed += dt
-            g.camera.shake = max(0.0, 2.2 - self.crashed * 1.5)
-            if self.crashed > 3.2:
+            if self.crashed > 2.6:
+                g.camera.roll = 0.0
                 g.finish_ride()             # loads the next chapter...
                 return                      # ...so nothing of the ride may run after this
             target = 0.0
@@ -496,17 +546,18 @@ class Ride:
             self.start_delay -= dt
             target = 0.0
             if self.start_delay <= 0:
-                g.sound("gate", 0.5)
-                g.camera.shake = 0.8
+                g.sound("creak", 0.8)
+                self.pitch_v -= 0.25                                      # the cart lurches forward
         else:
             target = self.BASE_SPEED
-            k = abs(float(tr.curv[tr.i(self.s)]))
-            target = min(target, math.sqrt(3.5 / max(k, 1e-4)))           # slow down in sharp curves
+            k = abs(float(tr.curv[tr.i(self.s + 8)]))                     # look a little ahead
+            target = min(target, max(8.5, math.sqrt(9.0 / max(k, 1e-4))))  # it barely slows in curves
             if self.burst[0] < self.s < self.burst[1]:
                 target = self.BURST_SPEED
-            if self.s > tr.length - 60:
-                target = 6.5                                              # too fast to stop...
-        acc = 2.2 if target > self.speed else 3.5
+            if self.s > tr.length - 45:
+                target = 7.0                                              # far too fast to stop...
+        acc = 2.6 if target > self.speed else 4.0
+        old_speed = self.speed
         self.speed += max(-acc * dt, min(acc * dt, target - self.speed))
         if self.crashed is None:
             self.s += self.speed * dt
@@ -514,36 +565,77 @@ class Ride:
                 self.s = tr.length - 3.4
                 self.crashed = 0.0
                 self.speed = 0.0
+                self.pitch_v += 1.6                                       # thrown forward
+                self.bump_v += 1.2
                 g.sound("hit", 1.0)
                 g.sound("gate", 0.9)
                 g.hit_flash = 1.0
                 g.fade_target = 1.0
         self.wheel += self.speed * dt / 0.38
-        k = float(tr.curv[tr.i(self.s)])
-        self.bank += (max(-0.2, min(0.2, -k * self.speed ** 2 * 0.06)) - self.bank) * min(1.0, dt * 3)
 
-        # ---- the player rides on the trailer (HIERARCHY: trailer x offset) ----
+        # ---- the cart's springs: realistic motion, no camera shake ------------
+        k = float(tr.curv[tr.i(self.s)])
+        lean_target = max(-0.28, min(0.28, -k * self.speed ** 2 * 0.09))
+        self.lean, self.lean_v = self.spring(self.lean, self.lean_v, lean_target, dt, 30.0, 4.5)
+        brake = (self.speed - old_speed) / max(dt, 1e-4)
+        self.pitch_k, self.pitch_v = self.spring(self.pitch_k, self.pitch_v, -brake * 0.01, dt, 40.0, 6.0)
+        self.bump, self.bump_v = self.spring(self.bump, self.bump_v, 0.0, dt, 120.0, 9.0)
+        self.sway, self.sway_v = self.spring(self.sway, self.sway_v, 0.0, dt, 60.0, 7.0)
+        if self.s > self.next_clack:                                      # a rail joint: a small kick
+            self.next_clack += 11.0
+            self.bump_v += 0.25 * min(1.0, self.speed / 8)
+            g.sound("clack", 0.55)
+            self.pending.append((self.time + 3.0 / max(self.speed, 1.0), "clack", 0.45))
+        if abs(k) > 0.035 and self.speed > 7:                             # sharp curve: the flanges bite
+            if rng.random() < dt * 6:
+                self.sway_v += float(rng.uniform(-0.6, 0.6))
+                self.bump_v += float(rng.uniform(0.0, 0.25))
+            self.screech_cool -= dt
+            if self.screech_cool <= 0:
+                self.screech_cool = 1.3
+                g.sound("screech", 0.55)
+            for sx in (-0.55, 0.55):                                      # sparks from the wheels
+                if rng.random() < dt * 25:
+                    q = self.cart_point(sx, 0.1, float(rng.uniform(-1, 1)))
+                    g.particles.emit(q, 2, (0.05, 0.02, 0.05), -tr.fwd(self.s) * self.speed * 0.3 + glm.vec3(0, 1.2, 0),
+                                     (1.2, 0.8, 1.2), (1.0, 0.7, 0.3, 1.0), 0.45, 0.03)
+
+        # ---- the player rides IN the cart (HIERARCHY: cart x offset) -----------
         m = self.trailer_matrix()
         p = g.player
         yaw = tr.yaw(self.s)
-        g.camera.yaw += yaw - self.prev_yaw                              # the view turns with the trailer
+        g.camera.yaw += yaw - self.prev_yaw                              # the view turns with the cart
         self.prev_yaw = yaw
         vel = tr.fwd(self.s) * self.speed
         p.air = (-vel.x * 0.9, 0.0, -vel.z * 0.9)                        # the cape streams back in the wind
         if not g.selftest:
             g.camera.mouse(g.mouse_dx, g.mouse_dy)
         g.mouse_dx = g.mouse_dy = 0.0
-        p.update(dt, 0, 0, False, g.camera.yaw, g.camera.pitch, self.world)
-        p.pos = glm.vec3(m * glm.vec4(0.25, 0.62, -0.6, 1))
+        p.update(dt, 0, 0, False, yaw, g.camera.pitch, self.world)      # the wraith faces the way you ride
+        p.pos = glm.vec3(m * glm.vec4(0.0, 0.32, -0.25, 1))
         self.world.deck_y = p.pos.y
+        # camera SHOTS: the view turns by itself to show what matters (you can still look)
+        for s0, s1, look_at, weight, mode in self.shots:
+            if s0 <= self.s <= s1:
+                fade_in = smooth((self.s - s0) / 6.0) * smooth((s1 - self.s) / 6.0)
+                tgt = look_at()
+                cam = g.camera.position
+                want_yaw = math.atan2(tgt.x - cam.x, tgt.z - cam.z)
+                want_pitch = math.atan2(tgt.y - cam.y, max(1.0, math.hypot(tgt.x - cam.x, tgt.z - cam.z)))
+                d = (want_yaw - g.camera.yaw + math.pi) % (2 * math.pi) - math.pi
+                g.camera.yaw += d * min(1.0, dt * 1.6 * weight * fade_in)
+                g.camera.pitch += (max(-0.6, min(0.6, want_pitch)) - g.camera.pitch) * min(1.0, dt * 1.2 * weight * fade_in)
+        dist = 5.0 if tr.kind[tr.i(self.s)] == "B" else 3.9                # wider on the bridges
+        g.camera.distance += (dist - g.camera.distance) * min(1.0, dt * 0.8)
         g.camera.update(dt, p, self.world)
+        g.camera.roll = self.lean * 0.55                                  # the view leans with the cart
         p.parts()
         burst = 1.0 if self.burst[0] < self.s < self.burst[1] else 0.0
-        g.camera.fov += ((60 + 10 * burst) - g.camera.fov) * min(1.0, dt * 2)
+        g.camera.fov += ((58 + 12 * burst) - g.camera.fov) * min(1.0, dt * 1.5)
+        self.bars += ((0.0 if self.crashed is not None and self.crashed > 1.5 else 1.0) - self.bars) * min(1.0, dt * 0.8)
 
-        # ---- the torch on the trailer ----------------------------------------
-        self.torch = glm.vec3(m * glm.vec4(-0.95, 2.62, 1.85, 1))
-        rng = g.rng
+        # ---- the torch on the cart -------------------------------------------
+        self.torch = glm.vec3(m * glm.vec4(-0.55, 2.25, 1.05, 1))
         n = int(dt * 70 * self.torch_power + rng.random())
         if n:
             g.particles.emit(self.torch, n, (0.06, 0.03, 0.06), vel * 0.75 + glm.vec3(0, 1.3, 0), (0.25, 0.4, 0.25),
@@ -551,107 +643,88 @@ class Ride:
         if rng.random() < dt * 6:
             g.particles.emit(self.torch, 1, (0.05, 0.05, 0.05), vel * 0.6 + glm.vec3(0, 2.0, 0), (0.6, 0.6, 0.6),
                              (1.0, 0.6, 0.2, 1.0), 1.5, 0.025)
-        if rng.random() < dt * 4:
-            g.particles.emit(self.torch + glm.vec3(0, 0.4, 0), 1, (0.05, 0.05, 0.05), vel * 0.5 + glm.vec3(0, 0.8, 0),
-                             (0.2, 0.2, 0.2), (0.12, 0.12, 0.12, 0.12), 1.2, 0.2, additive=False)
         lights = [l for l in self.world.point_lights if l[0] != "torch"]
         lights.append(("torch", self.torch))
         self.world.point_lights = lights
 
-        # ---- dementors ---------------------------------------------------------
-        near = []
+        # ---- the ghosts ---------------------------------------------------------
         closest = 99.0
         i0, i1 = tr.i(self.s - 40), tr.i(self.s + 60)
-        seg = tr.p[i0:i1 + 1:8]                                  # track points around the trailer
-        for d in self.dementors:
+        seg = tr.p[i0:i1 + 1:8]
+        for gh in self.ghosts:
             tp = None
-            if d.drifter:
-                k = int(np.argmin(((seg - np.array(d.home)) ** 2).sum(axis=1)))
-                tp = glm.vec3(*seg[k])
-            dist = d.update(dt, self.time, p.pos, tp)
-            if dist < 45 and d.fade > 0.05:
-                near.append((dist, d))
-            if d is not self.spirit:
-                closest = min(closest, dist)
-        near.sort(key=lambda x: x[0])
-        active = {id(d) for dist, d in near[:2] if dist < 30}          # cloth only for the 2 nearest
-        for d in self.dementors:
-            d.update_cloth(self.time, id(d) in active)
-        g.danger = max(0.0, 1.0 - closest / 13.0) * 0.8
-        self.torch_power += ((0.35 if closest < 10 else 1.0) - self.torch_power) * min(1.0, dt * 2)
-        frost = max(0.0, 1.0 - closest / 9.0) * 0.5
+            if gh.drifter:
+                kk = int(np.argmin(((seg - np.array(gh.home)) ** 2).sum(axis=1)))
+                tp = glm.vec3(*seg[kk])
+            d = gh.update(dt, self.time, p.pos, tp)
+            if gh is not self.spirit and gh.fade > 0.3:
+                closest = min(closest, d)
+        g.danger = max(0.0, 1.0 - closest / 12.0) * 0.7
+        self.torch_power += ((0.4 if closest < 9 else 1.0) - self.torch_power) * min(1.0, dt * 2)
+        frost = max(0.0, 1.0 - closest / 9.0) * 0.45
 
-        # ---- the spirit on the rails -------------------------------------------
+        # ---- the white lady on the rails -----------------------------------------
         sp = self.spirit
         ahead = self.spirit_s - self.s
         if 0 < ahead < 30:
             sp.raise_arms += (1.0 - sp.raise_arms) * min(1.0, dt * 1.2)
         if not self.spirit_hit and ahead < 1.5:
             self.spirit_hit = True
+            sp.gone = True
             g.hit_flash = 1.0
-            g.camera.shake = 1.6
+            self.bump_v += 0.6
             g.sound("scream", 0.9)
             g.sound("whisper", 1.0)
-            g.say("It passes THROUGH you. Something cold stays behind.", 3.5)
         if self.spirit_hit:
-            sp.fade = max(0.0, sp.fade - dt * 1.2)
             frost = max(frost, 0.9 * max(0.0, 1.0 - (self.s - self.spirit_s) / 25.0))
         g.frost += (frost - g.frost) * min(1.0, dt * 3)
 
-        # ---- the castle appears through the fog ---------------------------------
+        # ---- the fog thins: the far castle ---------------------------------------
         r0, r1, r2 = self.reveal
-        if self.s < r1:
-            clear = smooth((self.s - r0) / (r1 - r0))
-        else:
-            clear = 1.0 - smooth((self.s - r1) / (r2 - r1))
-        g.fog_mult = 1.0 - 0.72 * clear
+        clear = smooth((self.s - r0) / (r1 - r0)) if self.s < r1 else 1.0 - smooth((self.s - r1) / (r2 - r1))
+        g.fog_mult = 1.0 - 0.6 * clear
 
         # ---- the dragon --------------------------------------------------------
         if not self.dragon_done and self.s > self.dragon_s:
             self.dragon_done = True
-            ahead_pt = tr.pos(self.s + self.speed * 2.3)
-            g.scares.start_swoop(target=ahead_pt, fwd=tr.fwd(self.s))
+            g.scares.start_swoop(target=tr.pos(self.s + self.speed * 2.3), fwd=tr.fwd(self.s))
         g.scares._update_swoop(dt)
         g.blobs = self.dragon_blobs()
 
         # ---- the bridge collapses behind you -----------------------------------
-        if not self.collapse_warned and self.s > self.world.collapse[0] - 15:
+        if not self.collapse_warned and self.s > self.world.collapse[0] - 12:
             self.collapse_warned = True
-            g.say("The bridge is breaking!", 3.0)
             g.sound("gate", 0.8)
+            self.bump_v += 0.5
         for piece in self.world.falling:
             if piece["t"] < 0 and self.s > piece["s"] + 6.0:
                 piece["t"] = -piece["delay"] - 0.01
                 piece["started"] = True
                 g.sound("hit", 0.5, piece["centre"])
-                g.camera.shake = max(g.camera.shake, 0.7)
+                self.bump_v += 0.35
             if piece.get("started"):
                 piece["t"] += dt
         if self.burst[0] < self.s < self.burst[1]:
-            g.camera.shake = max(g.camera.shake, 0.35)
             for _ in range(int(dt * 40)):                                # wind streaks rushing past
                 q = g.camera.position + g.camera.front * float(rng.uniform(2, 9)) + glm.vec3(*rng.uniform(-3, 3, 3))
-                g.particles.emit(q, 1, (0, 0, 0), -vel * 1.5, (0.3, 0.3, 0.3), (0.7, 0.75, 0.8, 0.25), 0.4, 0.03,
+                g.particles.emit(q, 1, (0, 0, 0), -vel * 1.5, (0.3, 0.3, 0.3), (0.7, 0.75, 0.8, 0.22), 0.4, 0.03,
                                  additive=False)
+        g.camera.shake = 0.0                                              # never a random shake in this film
 
-        # ---- sound: the wheels over rail joints, the old wood creaking ----------
-        if self.s > self.next_clack:
-            self.next_clack += 11.0
-            g.sound("clack", 0.55)
-            self.pending.append((self.time + 3.0 / max(self.speed, 1.0), "clack", 0.45))
+        # ---- sound -------------------------------------------------------------
         self.creak_timer -= dt
         if self.creak_timer <= 0 and self.speed > 1:
             self.creak_timer = float(rng.uniform(4, 9))
-            g.sound("creak", 0.35)
+            g.sound("creak", 0.3)
         for item in list(self.pending):
             if self.time >= item[0]:
                 self.pending.remove(item)
                 g.sound(item[1], item[2])
 
-        # ---- narration (placeholder text: the story comes later) ----------------
+        # ---- the spirit's words (subtitles in the cinema bars) ------------------
         if self.narr_i < len(NARRATION) and self.s > NARRATION[self.narr_i][0]:
             g.caption = [NARRATION[self.narr_i][1], 7.0]
-            g.sound("whisper", 0.5)
+            g.sound("whisper", 0.45)
             self.narr_i += 1
         g.particles.update(dt, g.time, p.pos, self.world)
 
@@ -668,41 +741,16 @@ class Ride:
                 (d.pos + r * 6 * s, 3.0 * s), (d.pos - r * 6 * s, 3.0 * s),
                 (d.pos + r * 12 * s - f * 1.5 * s, 2.4 * s), (d.pos - r * 12 * s - f * 1.5 * s, 2.4 * s)]
 
-    def build_trailer(self):
-        """The trailer is built ONCE into a few merged meshes in its own (local) space:
-        drawing it is then a handful of draw calls with the trailer's matrix."""
-        box = lambda m, sx, sy, sz: M.transform(M.box(sx, sy, sz, uv_scale=0.6), glm.scale(m, glm.vec3(sx, sy, sz) * 0 + 1))
-        B = lambda x, y, z, sx, sy, sz, rot=0.0: M.transform(M.box(sx, sy, sz, uv_scale=0.6), glm.rotate(T(x, y, z), rot, UP))
-        C = lambda x, y, z, r, h: M.transform(M.cylinder(r, r, h, 12), T(x, y, z))
-        wood = [B(0, 0.7, 0, 2.2, 0.08, 4.1), B(0, 0.98, 2.03, 2.2, 0.5, 0.08),
-                B(0.55, 1.1, 1.0, 0.75, 0.75, 0.75, 0.25)]
-        dark = [B(0, 0.55, 0, 2.0, 0.22, 3.8), B(0.6, 1.62, 1.05, 0.45, 0.4, 0.45, -0.4), C(-0.55, 0.74, -1.35, 0.31, 0.85)]
-        iron = [C(-0.95, 0.74, 1.85, 0.04, 1.75), C(-0.95, 2.42, 1.85, 0.18, 0.16)]
-        for sx in (-1, 1):
-            wood.append(B(sx * 1.07, 0.98, 0, 0.08, 0.5, 4.1))
-            for sz in (-1, 1):
-                iron.append(B(sx * 1.07, 0.95, sz * 2.02, 0.12, 0.66, 0.12))
-            iron.append(M.transform(M.cylinder(0.05, 0.05, 1.8, 6), glm.rotate(T(sx * 0.9, 0.38, 0), 0.0, UP) *
-                                    glm.rotate(IDENTITY, math.pi / 2, Z) * glm.translate(IDENTITY, glm.vec3(0, -0.9, 0))))
-        self.trailer_meshes = [(M.Mesh(M.merge(wood)), (0.62, 0.55, 0.47)), (M.Mesh(M.merge(dark)), (0.35, 0.3, 0.26)),
-                               (M.Mesh(M.merge(iron)), (0.28, 0.27, 0.29))]
-        # one wheel: iron rim + two crossed wooden spokes, along local y (turned to the axle below)
-        wheel = [M.transform(M.cylinder(0.38, 0.38, 0.12, 14), T(0, -0.06, 0)),
-                 M.transform(M.box(0.7, 0.13, 0.06), IDENTITY), M.transform(M.box(0.06, 0.13, 0.7), IDENTITY)]
-        self.wheel_mesh = M.Mesh(M.merge(wheel))
-
     def trailer_parts(self):
-        if not hasattr(self, "trailer_meshes"):
-            self.build_trailer()
+        """The rusty mine cart (Sketchfab, reduced in Blender) and the torch on its pole."""
         m = self.trailer_matrix()
-        tex = {0: "old_wood", 1: "old_wood", 2: "metal"}
-        out = [Part(mesh, m, tex[k], tint) for k, (mesh, tint) in enumerate(self.trailer_meshes)]
-        for sx in (-1, 1):
-            for sz in (-1, 1):
-                w = glm.rotate(glm.rotate(T(sx * 0.82, 0.38, sz * 1.25, m), math.pi / 2, Z), self.wheel, Y)
-                out.append(Part(self.wheel_mesh, w, "metal", (0.3, 0.28, 0.27)))
+        cm = glm.scale(m, glm.vec3(self.cart_scale))
+        out = [Part(mesh, cm, "metal", (0.5, 0.4, 0.34)) for mesh, mat in self.cart_model.parts]   # rusty iron
+        pole = glm.scale(T(-0.55, 0.6, 1.05, m), glm.vec3(0.05, 1.5, 0.05))
+        out.append(Part("cyl", pole, "metal", (0.3, 0.28, 0.27)))
+        out.append(Part("cyl", glm.scale(T(-0.55, 2.08, 1.05, m), glm.vec3(0.32, 0.15, 0.32)), "metal", (0.3, 0.28, 0.27)))
         k = self.torch_power
-        out.append(Part("sphere", glm.scale(T(-0.95, 2.66, 1.85, m), glm.vec3(0.22, 0.34, 0.22) * (0.6 + 0.4 * k)),
+        out.append(Part("sphere", glm.scale(T(-0.55, 2.28, 1.05, m), glm.vec3(0.2, 0.3, 0.2) * (0.6 + 0.4 * k)),
                         "white", (0, 0, 0), (2.8 * k, 1.5 * k, 0.4 * k)))
         return out
 
@@ -726,10 +774,10 @@ class Ride:
 
     def draw_blended(self):
         g = self.game
-        g.scene.set_vec3("rimColor", (0.08, 0.12, 0.2))
-        for d in self.dementors:
-            if d.fade > 0.02 and glm.length(d.pos - g.camera.position) < 80 and g.in_view(d.pos, 5.0):
-                g.draw_parts(d.parts(self.time, 0.94))
+        g.scene.set_vec3("rimColor", (0.35, 0.45, 0.6))
+        for gh in self.ghosts:
+            if gh.fade > 0.02 and glm.length(gh.pos - g.camera.position) < 80 and g.in_view(gh.pos, 4.0):
+                g.draw_parts(gh.parts(self.time, g))
         g.scene.set_vec3("rimColor", (0, 0, 0))
 
     def shadow_casters(self, lp, far):
