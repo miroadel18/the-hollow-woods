@@ -38,10 +38,18 @@ class Cloth:
         seg = length / (rows - 1)
         idx = np.arange(self.n).reshape(rows, cols)
         tatter_row = int(rows * (1 - tatter))
-        # each column (strip) ends at its own row: a ragged bottom edge
+        self.tatter_row = tatter_row
+        # FEATHERED HEM: below tatter_row the cloth is cut into narrow strips (two columns
+        # each).  Every strip has its own, very different length, and its last few rows
+        # taper to a point (see geometry) - torn rags instead of square ends.
         self.col_len = np.full(cols, rows)
-        cut = rng.integers(rows - 3, rows + 1, cols)
-        self.col_len[:] = np.minimum(cut, rows)
+        for c in range(0, cols - 1, 2):
+            n_rows = rows - int(rng.integers(0, 2))            # (almost) full length: it still reaches the ground
+            self.col_len[c] = self.col_len[c + 1] = n_rows
+        # the small tears at the hem start at slightly different heights (not one straight line)
+        self.slit = np.full(cols, rows)
+        for c in range(1, cols - 1, 2):
+            self.slit[c] = int(np.clip(tatter_row + rng.integers(-1, 2), 2, rows - 1))
 
         def pairs(a, b, rest):
             return [a.ravel(), b.ravel(), np.full(a.size, rest, float)]
@@ -52,13 +60,16 @@ class Cloth:
             a, b = idx[start:-1:2, :], idx[start + 1::2, :]
             m = min(len(a), len(b))
             groups.append(pairs(a[:m], b[:m], seg))
-        # horizontal springs (rest length grows down the cape: it flares out) - only above the tatters
+        # horizontal springs (rest length grows down the cape: it flares out): every pair of
+        # neighbouring columns, except across a tear (below where that tear starts)
         row_w = np.linspace(width_top, width_top * flare, rows) / (cols - 1)
-        for start in (0, 1):
-            a, b = idx[:tatter_row, start:-1:2], idx[:tatter_row, start + 1::2]
-            m = min(a.shape[1], b.shape[1])
-            rest = np.repeat(row_w[:tatter_row, None], m, axis=1)
-            groups.append([a[:, :m].ravel(), b[:, :m].ravel(), rest.ravel()])
+        for parity in (0, 1):
+            ai, bi, rr = [], [], []
+            for c in range(parity, cols - 1, 2):
+                last = rows if c % 2 == 0 else self.slit[c]
+                for r in range(last):
+                    ai.append(idx[r, c]); bi.append(idx[r, c + 1]); rr.append(row_w[r] * (0.9 if r >= tatter_row else 1.0))
+            groups.append([np.array(ai), np.array(bi), np.array(rr)])
         # shear (diagonal) springs above the tatters
         for start in (0, 1):
             a, b = idx[start:tatter_row - 1:2, :-1], idx[start + 1:tatter_row:2, 1:]
@@ -78,8 +89,8 @@ class Cloth:
             for c in range(cols - 1):
                 if r + 1 >= min(self.col_len[c], self.col_len[c + 1]):
                     continue
-                if r >= tatter_row and c % 2 == 1:
-                    continue                                   # slits between the strips
+                if c % 2 == 1 and r >= self.slit[c]:
+                    continue                                   # a tear between two strips
                 a, b = idx[r, c], idx[r, c + 1]
                 d, e = idx[r + 1, c], idx[r + 1, c + 1]
                 tris += [a, d, b, b, d, e]
@@ -164,12 +175,20 @@ class Cloth:
     def geometry(self):
         """Vertices (position, normal, uv) for drawing.  Normals from the grid
         neighbours (cross product of the two directions along the surface)."""
-        g = self.pos.reshape(self.rows, self.cols, 3)
+        g = self.pos.reshape(self.rows, self.cols, 3).copy()
+        # taper every strip's last rows towards its centre line: pointed, feathered ends
+        for c in range(0, self.cols - 1, 2):
+            end = int(self.col_len[c]) - 1
+            for r in range(max(self.tatter_row - 1, end - 3), end + 1):
+                t = ((r - (end - 4)) / 4.0) ** 1.2                 # thinner and thinner towards the tip
+                mid = (g[r, c] + g[r, c + 1]) * 0.5
+                g[r, c] += (mid - g[r, c]) * t * 0.95
+                g[r, c + 1] += (mid - g[r, c + 1]) * t * 0.95
         du = np.gradient(g, axis=1)
         dv = np.gradient(g, axis=0)
         n = np.cross(dv, du).reshape(-1, 3)
         n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-8)
-        return np.hstack([self.pos, n, self.uv]).astype(np.float32), self.indices
+        return np.hstack([g.reshape(-1, 3), n, self.uv]).astype(np.float32), self.indices
 
     def upload(self):
         v, i = self.geometry()

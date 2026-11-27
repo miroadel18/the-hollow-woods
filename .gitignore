@@ -15,3 +15,6 @@ chapter2_card_check.png
 
 # the original castle download (65 MB); the game uses assets/castle_game, made from it
 assets/castle/
+# original downloads that are reduced in Blender before use (the _game folders are used)
+assets/rail cart/
+assets/trum/

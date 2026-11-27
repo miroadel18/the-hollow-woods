@@ -188,7 +188,7 @@ class Wraith(Character):
                       for n in ("robe", "hood", "sleeve_upper", "sleeve_lower", "hand")}
 
     # where the cape hangs from: an arc across the back of the shoulders (body space)
-    CAPE_ARC = [(math.sin(a) * 0.31, 1.5, -math.cos(a) * 0.23) for a in np.linspace(-1.75, 1.75, 13)]
+    CAPE_ARC = [(math.sin(a) * 0.31, 1.5, -math.cos(a) * 0.23) for a in np.linspace(-1.75, 1.75, 26)]
 
     def __init__(self, pos):
         super().__init__(pos)
@@ -197,8 +197,8 @@ class Wraith(Character):
         self.lantern_pos = glm.vec3(pos)
         arc = np.array(self.CAPE_ARC)
         width = float(np.linalg.norm(np.diff(arc, axis=0), axis=1).sum())
-        self.cape = Cloth(cols=13, rows=22, length=2.1, width_top=width, flare=2.6,
-                          rng=np.random.default_rng(3), tatter=0.3)
+        self.cape = Cloth(cols=26, rows=24, length=2.1, width_top=width, flare=2.6,
+                          rng=np.random.default_rng(3), tatter=0.12)     # only the hem is feathered
         self.world = None               # set by the game: the cape needs the ground height
         self._cape_time = None
 

@@ -1,0 +1,11 @@
+Model Information:
+* title:	Gotischer Turm
+* source:	https://sketchfab.com/3d-models/gotischer-turm-1e38e06b5a914d5e807d1d06c32a1b7e
+* author:	noe-3d.at (https://sketchfab.com/www.noe-3d.at)
+
+Model License:
+* license type:	CC-BY-NC-4.0 (http://creativecommons.org/licenses/by-nc/4.0/)
+* requirements:	Author must be credited. No commercial use.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Gotischer Turm" (https://sketchfab.com/3d-models/gotischer-turm-1e38e06b5a914d5e807d1d06c32a1b7e) by noe-3d.at (https://sketchfab.com/www.noe-3d.at) licensed under CC-BY-NC-4.0 (http://creativecommons.org/licenses/by-nc/4.0/)

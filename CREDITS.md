@@ -11,6 +11,8 @@ They are loaded from `assets/` by `models.py` (textures resized to 1024 x 1024).
 | Old Statue | StasiChi | CC BY-NC 4.0 (non-commercial) | https://sketchfab.com/3d-models/old-statue-f33574b55d1e4c5c9ffe4eabde786078 |
 | Pack of old towers in ruins | JB3D | CC BY 4.0 | https://sketchfab.com/3d-models/pack-of-old-towers-in-ruins-f213359c6cbb4c29bf8880764faa0fb8 |
 | Medieval Pentagon Castle | Sereib | CC BY 4.0 (reduced to 150k triangles and recoloured, see tools/blender/castle.py) | https://sketchfab.com/3d-models/medieval-pentagon-castle-aa352f61de1646209a36f634e6b6dc27 |
+| Rusty Coal Rail Cart | Sketchfab (see assets/rail_cart_game/license.txt) | CC BY 4.0 (reduced in Blender) | https://sketchfab.com/3d-models/rusty-coal-rail-cart-7d1341965bb245279cc2bb91fdc2de51 |
+| Gotischer Turm | Sketchfab (see assets/gothic_tower_game/license.txt) | CC BY-NC 4.0 (reduced in Blender) | https://sketchfab.com/3d-models/gotischer-turm-1e38e06b5a914d5e807d1d06c32a1b7e |
 | Good Ol' Well | mikelkel2 | CC BY 4.0 | https://sketchfab.com/3d-models/good-ol-well-9eadcb31e4b445c8978e791fcce548fe |
 
 Licences: CC BY 4.0 - https://creativecommons.org/licenses/by/4.0/ ,
