@@ -15,13 +15,13 @@
 	"nodes":[
 		{
 			"mesh":0,
-			"name":"mountain_c"
+			"name":"sleeve_upper"
 		}
 	],
 	"materials":[
 		{
 			"doubleSided":true,
-			"name":"mountain_c",
+			"name":"sleeve_upper",
 			"pbrMetallicRoughness":{
 				"baseColorFactor":[
 					0.800000011920929,
@@ -36,7 +36,7 @@
 	],
 	"meshes":[
 		{
-			"name":"mountain_c",
+			"name":"sleeve_upper",
 			"primitives":[
 				{
 					"attributes":{
@@ -54,67 +54,67 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":1695,
+			"count":168,
 			"max":[
-				1.0033782720565796,
-				1.0408791303634644,
-				1.051288366317749
+				0.09700000286102295,
+				0,
+				0.09700000286102295
 			],
 			"min":[
-				-1.0531322956085205,
-				-0.15010865032672882,
-				-1.0222526788711548
+				-0.09700000286102295,
+				-0.33000001311302185,
+				-0.09700000286102295
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":1695,
+			"count":168,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5126,
-			"count":1695,
+			"count":168,
 			"type":"VEC2"
 		},
 		{
 			"bufferView":3,
 			"componentType":5123,
-			"count":5346,
+			"count":720,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":20340,
+			"byteLength":2016,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":20340,
-			"byteOffset":20340,
+			"byteLength":2016,
+			"byteOffset":2016,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":13560,
-			"byteOffset":40680,
+			"byteLength":1344,
+			"byteOffset":4032,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":10692,
-			"byteOffset":54240,
+			"byteLength":1440,
+			"byteOffset":5376,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":64932,
+			"byteLength":6816,
 			"uri":"scene.bin"
 		}
 	]

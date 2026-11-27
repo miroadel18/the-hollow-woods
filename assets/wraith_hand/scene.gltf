@@ -15,13 +15,18 @@
 	"nodes":[
 		{
 			"mesh":0,
-			"name":"mountain_b"
+			"name":"Sphere",
+			"translation":[
+				0,
+				-0.05000000074505806,
+				0
+			]
 		}
 	],
 	"materials":[
 		{
 			"doubleSided":true,
-			"name":"mountain_b",
+			"name":"hand",
 			"pbrMetallicRoughness":{
 				"baseColorFactor":[
 					0.800000011920929,
@@ -36,7 +41,7 @@
 	],
 	"meshes":[
 		{
-			"name":"mountain_b",
+			"name":"Sphere",
 			"primitives":[
 				{
 					"attributes":{
@@ -54,67 +59,67 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":1814,
+			"count":530,
 			"max":[
-				1.0521363019943237,
-				1.1428362131118774,
-				1.0057017803192139
+				0.06564757972955704,
+				0.05999999865889549,
+				0.07715766131877899
 			],
 			"min":[
-				-0.996402382850647,
-				-0.15018504858016968,
-				-1.0479893684387207
+				-0.04500000178813934,
+				-0.14189928770065308,
+				-0.019999999552965164
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":1814,
+			"count":530,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5126,
-			"count":1814,
+			"count":530,
 			"type":"VEC2"
 		},
 		{
 			"bufferView":3,
 			"componentType":5123,
-			"count":5343,
+			"count":1284,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":21768,
+			"byteLength":6360,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":21768,
-			"byteOffset":21768,
+			"byteLength":6360,
+			"byteOffset":6360,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":14512,
-			"byteOffset":43536,
+			"byteLength":4240,
+			"byteOffset":12720,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":10686,
-			"byteOffset":58048,
+			"byteLength":2568,
+			"byteOffset":16960,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":68736,
+			"byteLength":19528,
 			"uri":"scene.bin"
 		}
 	]

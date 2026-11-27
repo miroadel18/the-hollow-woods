@@ -16,5 +16,6 @@ They are loaded from `assets/` by `models.py` (textures resized to 1024 x 1024).
 Licences: CC BY 4.0 - https://creativecommons.org/licenses/by/4.0/ ,
 CC BY-NC 4.0 - https://creativecommons.org/licenses/by-nc/4.0/
 
-Made for this project in Blender with scripts (tools/blender/): the dragon, the mountains.
+Made for this project in Blender with scripts (tools/blender/): the dragon, the castle's mountain,
+the wraith's robe, hood, sleeves and hands.
 Everything else (characters, trees, terrain, textures, shaders, sounds) was made for this project.

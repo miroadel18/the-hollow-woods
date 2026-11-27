@@ -179,6 +179,14 @@ class Wraith(Character):
     CLOAK = (0.07, 0.065, 0.07)        # black cloak
     CAPE = (0.15, 0.14, 0.16)          # the cape: a little lighter, so its folds catch the light
 
+    MESHES = None
+
+    @classmethod
+    def load_meshes(cls, white_texture):
+        import models
+        cls.MESHES = {n: models.get("wraith_" + n, white_texture, keep_origin=True).parts[0][0]
+                      for n in ("robe", "hood", "sleeve_upper", "sleeve_lower", "hand")}
+
     # where the cape hangs from: an arc across the back of the shoulders (body space)
     CAPE_ARC = [(math.sin(a) * 0.31, 1.5, -math.cos(a) * 0.23) for a in np.linspace(-1.75, 1.75, 13)]
 
@@ -238,36 +246,40 @@ class Wraith(Character):
         root = R(T(IDENTITY, self.pos.x, self.pos.y + hover, self.pos.z), self.yaw, Y)
         body = R(root, 0.1 * mv + 0.14 * run, X)                         # lean into the movement
 
-        # cloak (a cone hanging from the shoulders) + shoulders
-        out.append(Part("cloak", S(T(body, 0, 0.22, 0), 1.0, 1.3, 0.82), "wool", cloak))
+        W = self.MESHES                                                  # Blender-made pieces (tools/blender/wraith.py)
+        bone = (0.2, 0.19, 0.18)
+        # the robe (pleated, torn hem) + shoulders
+        out.append(Part(W["robe"], body, "wool", cloak))
         out.append(Part("sphere", S(T(body, 0, 1.5, 0), 0.52, 0.22, 0.34), "wool", cloak))
 
-        # hood with an empty dark face and two glowing eyes
+        # the hood: a shell with a deep opening; inside only darkness and two faint eyes
         head = R(T(body, 0, 1.74, 0.02), -0.12 * self.aim_pitch + math.sin(t * 0.7) * 0.04, X)
-        out.append(Part("sphere", S(T(head, 0, 0.02, -0.03), 0.38, 0.44, 0.4), "wool", cloak))
-        # the hood drapes down the back and overhangs the face a little
-        out.append(Part("sphere", S(R(T(head, 0, -0.12, -0.14), 0.5, X), 0.34, 0.5, 0.3), "wool", cloak))
-        out.append(Part("sphere", S(T(head, 0, 0.13, 0.08), 0.36, 0.16, 0.3), "wool", cloak))
+        out.append(Part(W["hood"], head, "wool", cloak))
+        out.append(Part("sphere", S(T(head, 0, 0.03, -0.02), 0.26, 0.32, 0.3), "white", (0, 0, 0)))
+        glow = 0.5 + 0.15 * math.sin(t * 1.3)
+        for sx in (-0.045, 0.045):
+            out.append(Part("sphere", S(T(head, sx, 0.035, 0.13), 0.026, 0.016, 0.012), "white", (0, 0, 0),
+                            (0.55 * glow, 0.7 * glow, 1.0 * glow)))
 
         # the long CAPE: a simulated cloth (cloth.py) hanging from the shoulders
         self.update_cape(body)
         if self.cape.pos is not None:
             out.append(Part(self.cape.upload(), IDENTITY, "wool", self.CAPE))
 
-        # right arm hangs, sways
+        # right arm hangs, sways: upper sleeve -> wide bell sleeve -> bony hand
         sh = R(R(T(body, -0.25, 1.45, 0), 0.15 + math.sin(t * 1.3) * 0.08 - 0.2 * mv, X), -0.12, Z)
-        out.append(Part("cap_sleeve", sh, "wool", cloak))
+        out.append(Part(W["sleeve_upper"], sh, "wool", cloak))
         el = R(T(sh, 0, -0.3, 0), -0.35, X)
-        out.append(Part("cap_sleeve2", el, "wool", cloak))
-        out.append(Part("sphere", S(T(el, 0, -0.33, 0), 0.09, 0.11, 0.09), "wool", dark))     # sleeve end
+        out.append(Part(W["sleeve_lower"], el, "wool", cloak))
+        out.append(Part(W["hand"], R(T(el, 0, -0.3, 0.0), 0.2, X), "stone", bone))
 
         # left arm holds the lantern out in front
         sh = R(R(T(body, 0.25, 1.45, 0), -0.35, X), 0.55, Z)       # arm held out to the side
-        out.append(Part("cap_sleeve", sh, "wool", cloak))
+        out.append(Part(W["sleeve_upper"], sh, "wool", cloak))
         el = R(R(T(sh, 0, -0.3, 0), -0.6, X), -0.25, Z)
-        out.append(Part("cap_sleeve2", el, "wool", cloak))
+        out.append(Part(W["sleeve_lower"], el, "wool", cloak))
         hand = T(el, 0, -0.33, 0)
-        out.append(Part("sphere", S(hand, 0.09, 0.1, 0.09), "wool", dark))
+        out.append(Part(W["hand"], R(T(el, 0, -0.27, 0), 0.5, X), "stone", bone))   # gripping the lantern's ring
 
         # the lantern hangs STRAIGHT DOWN from the hand (gravity), whatever the arm does
         hp = glm.vec3(hand * glm.vec4(0, 0, 0, 1))

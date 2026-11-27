@@ -29,7 +29,7 @@ from OpenGL import GL
 
 import meshes as M
 from camera import ThirdPersonCamera
-from characters import Character, Creature, Dragon, Part, Player
+from characters import Character, Creature, Dragon, Part, Player, Wraith
 from glutils import Shader, create_window
 from hud import HUD
 from levels import ENDING, INTRO, LEVELS, TITLE
@@ -109,6 +109,7 @@ class Game:
                                             (0.12, -1.55), (0, -1.0)])),
         }
         Dragon.load_meshes(self.tex["white"])
+        Wraith.load_meshes(self.tex["white"])
         self.post = PostFX()
         self.shadow = LanternShadow(size=1024, far=8.5)
         self.snowfall = Snowfall()

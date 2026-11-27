@@ -1317,17 +1317,6 @@ class World:
     # ==================================================================
     # the castle and mountains far away
     # ==================================================================
-    def _peak(self, variant, radius, height):
-        """A rough mountain (radius, height) from the Blender-made shapes; falls back to a cone."""
-        try:
-            model = models.get("mountain_" + variant, self.tex["white"])
-        except (OSError, ValueError):
-            return M.cone(radius, height, 9, uv_repeat=(8, 4))
-        v, idx = model.geometry[0]
-        sy = 1.0 / max(model.size.y, 1e-6)
-        return M.transform((v.copy(), idx), glm.scale(IDENTITY, glm.vec3(radius / (model.size.x / 2), height * sy,
-                                                                          radius / (model.size.z / 2))))
-
     def _castle_model(self):
         try:
             return models.get("castle_game", self.tex["white"])
@@ -1350,34 +1339,29 @@ class World:
             glow.append(M.transform(M.box(0.9, 1.6, 0.2), T(rng.uniform(-8, 8), rng.uniform(8, 26), -5.6, base)))
 
     def _build_backdrop(self):
-        """We are high on a mountain.  Around us the valleys are filled with fog
-        (a huge flat 'fog sea'), lower mountain ridges stick out of it, and across
-        a deep gorge to the north a tall rocky peak carries the castle."""
+        """Far scenery: a sea of fog all around, and right behind the gate ONE big
+        mountain (made in Blender: tools/blender/castle_mountain.py) with the castle
+        standing on its flat top - the landmark you can find from anywhere."""
         rng, cfg = self.rng, self.cfg
-        cz = self.gate.z + cfg.get("castle_distance", 150)
-        peak = 46.0                                                       # height of the castle's rock
+        cz = self.gate.z + cfg.get("castle_distance", 92)
         rocks, castle, glow, ridges = [], [], [], []
-
-        # the castle's mountain: rough Blender-made peaks (tools/blender/mountains.py)
-        # rising from deep in the gorge, a flat-topped rock, and the castle on top
-        for x, z, r, h, base in [(0, 0, 62, 150, -104), (-34, 14, 44, 120, -100), (36, 8, 46, 118, -98),
-                                 (-12, -28, 40, 112, -100), (20, 30, 50, 120, -100)]:
-            rocks.append(M.transform(self._peak("abc"[int(rng.integers(0, 3))], r * 1.15, h),
-                                     glm.rotate(T(x, base, cz + z), float(rng.uniform(0, 6)), UP)))
-        for _ in range(16):                                               # jagged spires near the top
-            a = rng.uniform(0, 2 * math.pi)
-            d = rng.uniform(18, 36)
-            rocks.append(M.transform(self._peak("abc"[int(rng.integers(0, 3))], rng.uniform(5, 10), rng.uniform(16, 32)),
-                                     glm.rotate(T(math.cos(a) * d, peak - rng.uniform(22, 32), cz + math.sin(a) * d),
-                                                float(rng.uniform(0, 6)), UP)))
-        rocks.append(M.transform(self._peak("mesa", 44, 15), T(0, peak - 13.5, cz)))   # the rock the castle sits on
-
-        base = T(0, peak - 1, cz)
+        radius, height = 68.0, 52.0
+        ground = float(self.ground(0.0, min(cz, self.L)))
+        try:
+            mm = models.get("castle_mountain", self.tex["white"])
+            v, idx = mm.geometry[0]
+            sx = radius / (mm.size.x / 2)
+            rocks.append(M.transform((v.copy(), idx),
+                                     glm.scale(glm.rotate(T(0, ground - 4.0, cz), 0.8, UP),
+                                               glm.vec3(sx, height / mm.size.y, radius / (mm.size.z / 2)))))
+            top = ground - 4.0 + height * (1.0 - 0.12 / 1.12)        # the plateau (the skirt is 0.12 of the height)
+        except (OSError, ValueError):
+            rocks.append(M.transform(M.cone(radius, height * 1.6, 12), T(0, ground - 4.0, cz)))
+            top = ground + height * 0.6
         castle_model = self._castle_model()
         if castle_model is not None:
-            # the Sketchfab castle (made light in Blender: tools/blender/castle.py), big and dark
-            scale = 1.35
-            m = glm.scale(glm.rotate(T(0, peak + 0.6, cz), 0.35, UP), glm.vec3(scale))
+            # the Sketchfab castle (made light in Blender: tools/blender/castle.py) on the plateau
+            m = glm.scale(glm.rotate(T(0, top - 0.4, cz), 0.35, UP), glm.vec3(1.05))
             for v, idx in castle_model.geometry:
                 castle.append(M.transform((v.copy(), idx), m))
             # lit windows on the side that faces the forest, and a light on the highest tower
@@ -1386,41 +1370,22 @@ class World:
             for k in rng.choice(len(face), size=min(14, len(face)), replace=False):
                 q = glm.vec3(m * glm.vec4(*(face[k, :3] + face[k, 3:6] * 0.15), 1))
                 glow.append(M.transform(M.box(1.0, 1.7, 0.3), glm.rotate(T(q.x, q.y, q.z), 0.35, UP)))
-            top = allv[np.argmax(allv[:, 1]), :3]
-            q = glm.vec3(m * glm.vec4(*top, 1))
-            glow.append(M.transform(M.sphere(2.0, 12, 8), T(q.x, q.y + 2.5, q.z)))
-            self.castle_center = glm.vec3(0, peak + 28, cz)
+            hi = allv[np.argmax(allv[:, 1]), :3]
+            q = glm.vec3(m * glm.vec4(*hi, 1))
+            glow.append(M.transform(M.sphere(1.6, 12, 8), T(q.x, q.y + 2.0, q.z)))
         else:
-            self._procedural_castle(base, castle, glow, rng)
-            self.castle_center = glm.vec3(0, peak + 28, cz)
-
-        # lower mountain ridges all around, sticking out of the valley fog
-        for i in range(40):
-            a = i / 40 * 2 * math.pi + rng.uniform(-0.06, 0.06)
-            north = abs(((a + math.pi) % (2 * math.pi)) - math.pi) < 0.35   # keep the castle's view clear
-            r = rng.uniform(170, 260) if not north else rng.uniform(330, 420)
-            top = rng.uniform(-22, 8)
-            hgt = rng.uniform(45, 80)
-            m = glm.rotate(T(math.sin(a) * r, top - hgt, math.cos(a) * r), float(rng.uniform(0, 6)), UP)
-            ridges.append(M.transform(self._peak("abc"[i % 3], rng.uniform(55, 95), hgt), m))
-        for i in range(26):                                               # a second, further layer
-            a = i / 26 * 2 * math.pi + rng.uniform(-0.1, 0.1)
-            r = rng.uniform(420, 560)
-            hgt = rng.uniform(70, 130)
-            ridges.append(M.transform(self._peak("abc"[i % 3], rng.uniform(90, 150), hgt),
-                                      glm.rotate(T(math.sin(a) * r, rng.uniform(-5, 30) - hgt, math.cos(a) * r), a, UP)))
+            self._procedural_castle(T(0, top, cz), castle, glow, rng)
+        self.castle_center = glm.vec3(0, top + 30, cz)
 
         fog = cfg["fog_color"]
         sea = (fog[0] * 1.1, fog[1] * 1.1, fog[2] * 1.12)
         self.backdrop.append(Batch(M.terrain_grid(2600, 8, lambda x, z: x * 0 - 30.0, uv_repeat=1),
                                    self.tex["white"], tint=(0, 0, 0), emission=sea, spec=0.0, fog_scale=0.05,
                                    on_minimap=False))
-        self.backdrop.append(Batch(M.merge(ridges), self.tex["stone"], tint=(0.42, 0.43, 0.46), spec=0.0,
-                                   fog_scale=0.14, on_minimap=False))
-        self.backdrop.append(Batch(M.merge(rocks), self.tex["stone"], tint=(0.38, 0.38, 0.4), spec=0.02,
-                                   fog_scale=0.13, on_minimap=False))
+        self.backdrop.append(Batch(M.merge(rocks), self.tex["stone"], tint=(0.42, 0.42, 0.45), spec=0.02,
+                                   fog_scale=0.22, on_minimap=False))
         self.backdrop.append(Batch(M.merge(castle), self.tex["bricks"], tint=(0.36, 0.36, 0.4), spec=0.05,
-                                   fog_scale=0.13, on_minimap=False))
+                                   fog_scale=0.2, on_minimap=False))
         self.backdrop.append(Batch(M.merge(glow), self.tex["white"], tint=(0, 0, 0), emission=(2.2, 1.3, 0.5),
                                    fog_scale=0.10, on_minimap=False))
 
