@@ -1317,6 +1317,38 @@ class World:
     # ==================================================================
     # the castle and mountains far away
     # ==================================================================
+    def _peak(self, variant, radius, height):
+        """A rough mountain (radius, height) from the Blender-made shapes; falls back to a cone."""
+        try:
+            model = models.get("mountain_" + variant, self.tex["white"])
+        except (OSError, ValueError):
+            return M.cone(radius, height, 9, uv_repeat=(8, 4))
+        v, idx = model.geometry[0]
+        sy = 1.0 / max(model.size.y, 1e-6)
+        return M.transform((v.copy(), idx), glm.scale(IDENTITY, glm.vec3(radius / (model.size.x / 2), height * sy,
+                                                                          radius / (model.size.z / 2))))
+
+    def _castle_model(self):
+        try:
+            return models.get("castle_game", self.tex["white"])
+        except (OSError, ValueError):
+            return None
+
+    def _procedural_castle(self, base, castle, glow, rng):
+        """The old castle made of cylinders and cones (only used if the model is missing)."""
+        def tower(x, z, r, h, roof):
+            castle.append(M.transform(M.cylinder(r, r * 0.92, h, 12, uv_repeat=(3, h / 6)), T(x, 0, z, base)))
+            castle.append(M.transform(M.cylinder(r * 1.15, r * 1.15, 1.2, 12), T(x, h, z, base)))
+            castle.append(M.transform(M.cone(r * 1.25, roof, 12), T(x, h + 1.2, z, base)))
+        for x0, z0, x1, z1 in [(-24, -15, 24, -15), (-24, 15, 24, 15), (-24, -15, -24, 15), (24, -15, 24, 15)]:
+            castle.append(M.transform(M.box(abs(x1 - x0) + 3, 12, abs(z1 - z0) + 3, uv_scale=0.2),
+                                      T((x0 + x1) / 2, 6, (z0 + z1) / 2, base)))
+        for x, z in [(-24, -15), (24, -15), (-24, 15), (24, 15)]:
+            tower(x, z, 4.5, 22, 15)
+        tower(4, 2, 3.6, 50, 22)
+        for _ in range(10):
+            glow.append(M.transform(M.box(0.9, 1.6, 0.2), T(rng.uniform(-8, 8), rng.uniform(8, 26), -5.6, base)))
+
     def _build_backdrop(self):
         """We are high on a mountain.  Around us the valleys are filled with fog
         (a huge flat 'fog sea'), lower mountain ridges stick out of it, and across
@@ -1326,38 +1358,41 @@ class World:
         peak = 46.0                                                       # height of the castle's rock
         rocks, castle, glow, ridges = [], [], [], []
 
-        # the castle's mountain: overlapping rocky cones rising from deep in the gorge
+        # the castle's mountain: rough Blender-made peaks (tools/blender/mountains.py)
+        # rising from deep in the gorge, a flat-topped rock, and the castle on top
         for x, z, r, h, base in [(0, 0, 62, 150, -104), (-34, 14, 44, 120, -100), (36, 8, 46, 118, -98),
                                  (-12, -28, 40, 112, -100), (20, 30, 50, 120, -100)]:
-            rocks.append(M.transform(M.cone(r, h, 9, uv_repeat=(10, 8)), glm.rotate(T(x, base, cz + z), float(rng.uniform(0, 6)), UP)))
+            rocks.append(M.transform(self._peak("abc"[int(rng.integers(0, 3))], r * 1.15, h),
+                                     glm.rotate(T(x, base, cz + z), float(rng.uniform(0, 6)), UP)))
         for _ in range(16):                                               # jagged spires near the top
             a = rng.uniform(0, 2 * math.pi)
-            d = rng.uniform(14, 34)
-            rocks.append(M.transform(M.cone(rng.uniform(4, 9), rng.uniform(14, 30), 6),
-                                     T(math.cos(a) * d, peak - rng.uniform(18, 30), cz + math.sin(a) * d)))
-        rocks.append(M.transform(M.cylinder(30, 38, 8, 12), T(0, peak - 8, cz)))   # flat top the castle sits on
+            d = rng.uniform(18, 36)
+            rocks.append(M.transform(self._peak("abc"[int(rng.integers(0, 3))], rng.uniform(5, 10), rng.uniform(16, 32)),
+                                     glm.rotate(T(math.cos(a) * d, peak - rng.uniform(22, 32), cz + math.sin(a) * d),
+                                                float(rng.uniform(0, 6)), UP)))
+        rocks.append(M.transform(self._peak("mesa", 44, 15), T(0, peak - 13.5, cz)))   # the rock the castle sits on
 
         base = T(0, peak - 1, cz)
-        def tower(x, z, r, h, roof):
-            castle.append(M.transform(M.cylinder(r, r * 0.92, h, 12, uv_repeat=(3, h / 6)), T(x, 0, z, base)))
-            castle.append(M.transform(M.cylinder(r * 1.15, r * 1.15, 1.2, 12), T(x, h, z, base)))
-            castle.append(M.transform(M.cone(r * 1.25, roof, 12), T(x, h + 1.2, z, base)))
-            castle.append(M.transform(M.cylinder(0.15, 0.15, roof * 0.35, 4), T(x, h + 1.2 + roof * 0.95, z, base)))
-        for x0, z0, x1, z1 in [(-24, -15, 24, -15), (-24, 15, 24, 15), (-24, -15, -24, 15), (24, -15, 24, 15)]:
-            cx2, cz2 = (x0 + x1) / 2, (z0 + z1) / 2
-            castle.append(M.transform(M.box(abs(x1 - x0) + 3, 12, abs(z1 - z0) + 3, uv_scale=0.2), T(cx2, 6, cz2, base)))
-        for x, z in [(-24, -15), (24, -15), (-24, 15), (24, 15)]:
-            tower(x, z, 4.5, 22, 15)
-        castle.append(M.transform(M.box(20, 30, 15, uv_scale=0.2), T(0, 15, 2, base)))
-        castle.append(M.transform(M.cone(14, 13, 4), glm.rotate(T(0, 30, 2, base), math.pi / 4, UP)))
-        for x, z in [(-10, -5), (10, -5), (-10, 9), (10, 9)]:
-            tower(x, z, 2.0, 34, 9)
-        tower(4, 2, 3.6, 50, 22)
-        tower(-16, 0, 2.8, 28, 13)
-        tower(17, 5, 3.0, 32, 15)
-        for _ in range(10):
-            glow.append(M.transform(M.box(0.9, 1.6, 0.2), T(rng.uniform(-8, 8), rng.uniform(8, 26), -5.6, base)))
-        self.castle_center = glm.vec3(0, peak + 28, cz)
+        castle_model = self._castle_model()
+        if castle_model is not None:
+            # the Sketchfab castle (made light in Blender: tools/blender/castle.py), big and dark
+            scale = 1.35
+            m = glm.scale(glm.rotate(T(0, peak + 0.6, cz), 0.35, UP), glm.vec3(scale))
+            for v, idx in castle_model.geometry:
+                castle.append(M.transform((v.copy(), idx), m))
+            # lit windows on the side that faces the forest, and a light on the highest tower
+            allv = np.vstack([v for v, _ in castle_model.geometry])
+            face = allv[(allv[:, 5] < -0.6) & (allv[:, 1] > 6) & (allv[:, 1] < allv[:, 1].max() - 3)]
+            for k in rng.choice(len(face), size=min(14, len(face)), replace=False):
+                q = glm.vec3(m * glm.vec4(*(face[k, :3] + face[k, 3:6] * 0.15), 1))
+                glow.append(M.transform(M.box(1.0, 1.7, 0.3), glm.rotate(T(q.x, q.y, q.z), 0.35, UP)))
+            top = allv[np.argmax(allv[:, 1]), :3]
+            q = glm.vec3(m * glm.vec4(*top, 1))
+            glow.append(M.transform(M.sphere(2.0, 12, 8), T(q.x, q.y + 2.5, q.z)))
+            self.castle_center = glm.vec3(0, peak + 28, cz)
+        else:
+            self._procedural_castle(base, castle, glow, rng)
+            self.castle_center = glm.vec3(0, peak + 28, cz)
 
         # lower mountain ridges all around, sticking out of the valley fog
         for i in range(40):
@@ -1367,12 +1402,13 @@ class World:
             top = rng.uniform(-22, 8)
             hgt = rng.uniform(45, 80)
             m = glm.rotate(T(math.sin(a) * r, top - hgt, math.cos(a) * r), float(rng.uniform(0, 6)), UP)
-            ridges.append(M.transform(M.cone(rng.uniform(55, 95), hgt, 7, uv_repeat=(8, 4)), m))
+            ridges.append(M.transform(self._peak("abc"[i % 3], rng.uniform(55, 95), hgt), m))
         for i in range(26):                                               # a second, further layer
             a = i / 26 * 2 * math.pi + rng.uniform(-0.1, 0.1)
             r = rng.uniform(420, 560)
             hgt = rng.uniform(70, 130)
-            ridges.append(M.transform(M.cone(rng.uniform(90, 150), hgt, 7, uv_repeat=(8, 4)), T(math.sin(a) * r, rng.uniform(-5, 30) - hgt, math.cos(a) * r)))
+            ridges.append(M.transform(self._peak("abc"[i % 3], rng.uniform(90, 150), hgt),
+                                      glm.rotate(T(math.sin(a) * r, rng.uniform(-5, 30) - hgt, math.cos(a) * r), a, UP)))
 
         fog = cfg["fog_color"]
         sea = (fog[0] * 1.1, fog[1] * 1.1, fog[2] * 1.12)

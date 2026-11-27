@@ -108,6 +108,7 @@ class Game:
                                             (0.7, -0.85), (0.52, -0.95), (0.42, -1.35), (0.25, -1.3),
                                             (0.12, -1.55), (0, -1.0)])),
         }
+        Dragon.load_meshes(self.tex["white"])
         self.post = PostFX()
         self.shadow = LanternShadow(size=1024, far=8.5)
         self.snowfall = Snowfall()
@@ -200,6 +201,11 @@ class Game:
         self.fog_mult, self.frost, self.blobs, self.caption = 1.0, 0.0, [], None
         self.camera.fov = 60.0
         self.ride = Ride(self) if cfg.get("layout") == "ride" else None
+        # Python's garbage collector: clean up once now, then FREEZE everything the chapter
+        # just built, so later collections only look at new objects (no long pauses while playing)
+        import gc
+        gc.collect()
+        gc.freeze()
         # ---- FOG SURGE: in some chapters (chosen at random) a thick, dark fog
         # rolls in now and then.  The lantern (and its oil) matter much more then.
         self.surge = 0.0                    # 0 = normal weather, 1 = full surge (smoothed)

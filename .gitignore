@@ -12,3 +12,6 @@ screenshots/
 # local notes and test images (not part of the game)
 HANDOFF.md
 chapter2_card_check.png
+
+# the original castle download (65 MB); the game uses assets/castle_game, made from it
+assets/castle/

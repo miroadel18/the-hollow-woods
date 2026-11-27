@@ -191,7 +191,7 @@ def _material(reader, index, white):
 
 
 # ---------------------------------------------------------------------------
-def load(name, white_texture, split=False):
+def load(name, white_texture, split=False, keep_origin=False):
     """Load assets/<name>/scene.gltf.  The model is centred on x/z with its base at y = 0.
     split=True: a "pack" file with one object per material (e.g. three towers)
     becomes a list of separate Models, one per material."""
@@ -241,21 +241,26 @@ def load(name, white_texture, split=False):
 
     geos = {k: M.merge(v) for k, v in per_material.items()}
     groups = [[k] for k in geos] if split else [list(geos)]
-    out = [_build(name, r, {k: geos[k] for k in grp}, white_texture) for grp in groups]
+    out = [_build(name, r, {k: geos[k] for k in grp}, white_texture, keep_origin) for grp in groups]
     return out if split else out[0]
 
 
-def _build(name, r, geos, white_texture):
+def _build(name, r, geos, white_texture, keep_origin=False):
+    """keep_origin=True: keep the model's own origin (e.g. a wing turning round its shoulder)."""
     allv = np.vstack([v for v, _ in geos.values()])
     lo, hi = allv[:, :3].min(axis=0), allv[:, :3].max(axis=0)
     shift = np.array([-(lo[0] + hi[0]) / 2, -lo[1], -(lo[2] + hi[2]) / 2], np.float32)
+    if keep_origin:
+        shift[:] = 0.0
     parts = []
     for k, (v, i) in geos.items():
         v = v.copy()
         v[:, :3] += shift
         parts.append((M.Mesh((v, i)), _material(r, k, white_texture)))
     lo, hi = lo + shift, hi + shift
-    return Model(name, parts, glm.vec3(*lo), glm.vec3(*hi))
+    model = Model(name, parts, glm.vec3(*lo), glm.vec3(*hi))
+    model.geometry = [(v[:, :8] + np.r_[shift, np.zeros(5, np.float32)], i) for v, i in geos.values()]
+    return model
 
 
 # ---------------------------------------------------------------------------
@@ -264,10 +269,10 @@ def _build(name, r, geos, white_texture):
 _loaded = {}
 
 
-def get(name, white_texture, split=False):
-    key = (name, split)
+def get(name, white_texture, split=False, keep_origin=False):
+    key = (name, split, keep_origin)
     if key not in _loaded:
-        _loaded[key] = load(name, white_texture, split)
+        _loaded[key] = load(name, white_texture, split, keep_origin)
     return _loaded[key]
 
 

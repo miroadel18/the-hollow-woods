@@ -548,78 +548,31 @@ class Dragon:
         self.heading = math.atan2(vx, vz) if self.speed > 0 else math.atan2(-vx, -vz)
         self.bank = -0.35 if self.speed > 0 else 0.35
 
+    MESHES = None                    # the Blender-made pieces (tools/blender/dragon.py), loaded once
+
+    @classmethod
+    def load_meshes(cls, white_texture):
+        import models
+        get = lambda n: models.get(n, white_texture, keep_origin=True).parts[0][0]
+        cls.MESHES = {n: get("dragon_" + n) for n in ("body", "wing_in", "wing_out", "wing_in_r", "wing_out_r")}
+
     def parts(self, fog):
-        """A heavy, solid body: overlapping segments make a continuous neck and tail
-        (gaps between segments made it look like a skeleton), a deep chest and hips,
-        tucked legs, and wide membrane wings stretched over finger bones."""
-        out = []
+        """HIERARCHY: body -> shoulder joint -> inner wing -> elbow joint -> outer wing.
+        Five meshes made in Blender (one solid body with neck, head, legs and tail;
+        wings stretched over finger bones).  Only the wing joints move: a few draw calls."""
+        m = self.MESHES
         t = self.time
-        skin = (0.2, 0.19, 0.21)
-        belly = (0.3, 0.27, 0.25)
-        P = lambda mesh, m, col=skin: out.append(Part(mesh, m, "creature", col, fog_scale=fog))
+        skin = (0.75, 0.72, 0.76)
+        flap = math.sin(t * 2.4)
         root = R(R(T(IDENTITY, *self.pos), self.heading, Y), self.bank, Z)
         root = S(root, self.scale, self.scale, self.scale)
-        flap = math.sin(t * 2.4)
-        root = T(root, 0, -flap * 0.45, 0)                          # the body rises and falls with each beat
-        # body: chest + belly/hips, overlapping
-        P("sphere", S(T(root, 0, 0.1, 1.3), 2.5, 2.2, 4.0))
-        P("sphere", S(T(root, 0, -0.35, 1.0), 2.1, 1.6, 3.2), belly)
-        P("sphere", S(T(root, 0, 0.0, -1.6), 2.1, 1.9, 3.6))
-        for k in range(5):                                          # spikes along the back
-            P("cone", S(R(T(root, 0, 0.95 - k * 0.05, 2.0 - k * 1.0), -0.5, X), 0.22, 0.7, 0.35))
-
-        # neck: 7 overlapping segments, thick at the shoulders, curving up then forward
-        m = T(root, 0, 0.6, 2.9)
-        for i in range(7):
-            m = R(R(m, -0.1 + math.sin(t * 1.4 + i * 0.6) * 0.05 + (0.06 if i > 3 else 0), X),
-                  math.sin(t * 0.8 + i * 0.5) * 0.06, Y)
-            r = 1.25 - i * 0.09
-            P("sphere", S(T(m, 0, 0, 0.5), r, r * 0.95, 1.9))
-            m = T(m, 0, 0, 0.85)
-        head = R(m, 0.3, X)
-        P("sphere", S(T(head, 0, 0.05, 0.9), 0.95, 0.75, 2.0))                  # skull
-        P("sphere", S(T(head, 0, 0.3, 0.4), 1.05, 0.55, 1.1))                   # brow
-        jaw = R(T(head, 0, -0.25, 0.4), 0.18 + 0.1 * max(0.0, math.sin(t * 0.7)), X)
-        P("sphere", S(T(jaw, 0, 0, 0.75), 0.72, 0.32, 1.65), belly)
-        for sx in (-1, 1):
-            horn = R(R(T(head, sx * 0.45, 0.5, 0.0), -2.3, X), sx * 0.3, Z)       # swept-back horns
-            P("cone", S(horn, 0.28, 1.9, 0.28))
-            out.append(Part("sphere", S(T(head, sx * 0.42, 0.28, 1.25), 0.12, 0.08, 0.12), "white", (0, 0, 0),
-                            (2.4, 0.9, 0.2), fog_scale=fog))                        # glowing eyes
-
-        # tail: 10 overlapping, tapering segments with a wave running down it
-        m = T(root, 0, -0.1, -3.4)
-        for i in range(10):
-            m = R(R(m, math.sin(t * 1.7 - i * 0.6) * 0.13, Y), 0.03, X)
-            r = 1.45 * (1 - i / 11) + 0.12
-            P("sphere", S(T(m, 0, 0, -0.55), r, r * 0.9, 2.1))
-            m = T(m, 0, 0, -1.0)
-        P("cone", S(R(T(m, 0, 0, -0.2), -math.pi / 2, X), 0.9, 1.4, 0.18))     # spade tip
-
-        # hind legs tucked under the belly while flying
-        for sx in (-1, 1):
-            hip = R(T(root, sx * 1.1, -0.6, -1.6), 0.9, X)
-            P("cap_thigh", S(hip, 4.0, 3.0, 4.0))
-            shin = R(T(hip, 0, -1.3, 0), -1.6, X)
-            P("cap_shin", S(shin, 2.6, 2.4, 2.6))
-            for k in (-1, 0, 1):
-                c = R(T(shin, k * 0.12, -1.1, 0), 0.6, X)
-                P("cone", S(c, 0.06, 0.5, 0.06))
-
-        # wings: arm -> forearm -> three long finger bones, membranes stretched between
-        for s in (1, -1):
-            beat = flap * 0.75
-            sh = R(T(root, s * 1.6, 0.9, 1.8), s * beat, Z)
-            arm = R(sh, -s * math.pi / 2, Z)
-            P("cyl", S(arm, 0.5, 4.2, 0.5))
-            P("wing_in", S(sh, s * 4.4, 1, 2.6))
-            el = R(R(T(sh, s * 4.2, 0, 0), s * beat * 0.7, Z), -s * 0.3, Y)
-            arm2 = R(el, -s * math.pi / 2, Z)
-            P("cyl", S(arm2, 0.36, 3.8, 0.36))
-            wrist = T(el, s * 3.8, 0, 0)
-            for k, (yaw, length) in enumerate(((0.1, 6.0), (0.55, 5.6), (1.0, 4.6))):
-                f = R(R(wrist, -s * yaw, Y), s * beat * 0.25, Z)
-                P("cyl", S(R(f, -s * math.pi / 2, Z), 0.16, length, 0.16))
-            P("wing_out", S(R(el, 0.0, Y), s * 9.0, 1, 4.4))
-            P("cone", S(R(T(wrist, 0, 0.1, 0.25), -0.9, X), 0.16, 0.7, 0.16))   # thumb claw
+        root = T(root, 0, -flap * 0.45, 0)                       # the body rises and falls with each beat
+        root = R(root, 0.06 * flap, X)                           # ...and pitches a little
+        out = [Part(m["body"], root, "creature", skin, fog_scale=fog)]
+        for s, suffix in ((1, ""), (-1, "_r")):
+            beat = flap * 0.7
+            sh = R(R(T(root, s * 1.3, 1.6, 0.8), s * beat, Z), s * 0.15, Y)          # shoulder joint
+            out.append(Part(m["wing_in" + suffix], sh, "creature", skin, fog_scale=fog))
+            el = R(T(sh, s * 5.5, 0.0, 0.4), s * (beat * 0.6 - 0.12), Z)          # wrist joint
+            out.append(Part(m["wing_out" + suffix], el, "creature", skin, fog_scale=fog))
         return out
