@@ -149,6 +149,7 @@ class Game:
         self.caught_flash = 0.0
         self.end_time = 0.0
         self.danger = 0.0
+        self.flicker = 1.0
 
         self.load_level(0)
         if not selftest:
@@ -666,6 +667,8 @@ class Game:
         # ---- battery ------------------------------------------------------
         if p.light_on and p.battery > 0:
             drain = self.cfg["battery_drain"] * (0.6 if self.has("wick") else 1.0)
+            if any(c.active and c.fade > 0.5 and c.lit > 0.5 for c in self.creatures):
+                drain *= 3.0                    # holding a ghost back with the light burns the oil fast
             p.battery = max(0.0, p.battery - drain * dt)
             if p.battery == 0:
                 p.light_on = False
@@ -708,6 +711,9 @@ class Game:
                 c.fade = max(0.0, c.fade - dt * 0.6)
                 c.respawning = 99.0
                 continue
+            if getattr(c, "just_appeared", False):          # it is suddenly THERE
+                self.sound("whisper", 1.0, c.chest())
+                self.sound("hit", 0.25, c.chest())
             if c.active and c.fade > 0.2:
                 d = c.distance_to(p.pos)
                 nearest = min(nearest, d)
@@ -737,6 +743,10 @@ class Game:
                     self.capture_mouse(False)
         self.creatures = [c for c in self.creatures if not (getattr(c, "leaving", False) and c.fade <= 0.0)]
         self.danger = max(0.0, 1.0 - nearest / 16.0)
+        # LIGHTS FLICKER when a ghost is near: the lantern and lamps sputter and dim, abruptly
+        k = max(0.0, 1.0 - nearest / 15.0)
+        if self.rng.random() < dt * 14:
+            self.flicker = 1.0 if self.rng.random() > k * 0.8 else float(self.rng.uniform(0.08, 0.55))
         cam.shake = max(0.0, (self.danger - 0.55) * 2.0)
 
         # ---- Adam waves when he sees your light ------------------------------
@@ -793,7 +803,7 @@ class Game:
         fill = 1 if self.lantern_on() else 0
         if fill:
             # the wraith's lantern: a warm POINT light that moves with the swinging lantern
-            f = 1.0 + 0.08 * math.sin(t * 11) * math.sin(t * 4.3)
+            f = (1.0 + 0.08 * math.sin(t * 11) * math.sin(t * 4.3)) * getattr(self, "flicker", 1.0)
             lights.append((self.player.lantern_pos, (1.5 * f, 1.0 * f, 0.5 * f), 8.5))
         for i in self.lit:
             f = 1.0 + 0.15 * math.sin(t * 13 + i)
@@ -813,7 +823,7 @@ class Game:
                 f = 1.0 + 0.15 * math.sin(t * 9) * math.sin(t * 3.7)            # candle flicker
                 lights.append((p, (1.4 * f, 0.7 * f, 0.25 * f), 10.0))
             elif name == "lamp":
-                b = self.scares.lamp_brightness(p)
+                b = self.scares.lamp_brightness(p) * getattr(self, "flicker", 1.0)
                 if b > 0.02:
                     lights.append((p, (1.5 * b, 0.95 * b, 0.45 * b), 11.0))
             elif name == "candle":

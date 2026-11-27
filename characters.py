@@ -398,35 +398,83 @@ class Creature:
                 self.active = True
             return
 
-        if self.respawning > 0:         # dissolved: come back later, far away
+        if self.respawning > 0:         # dissolved: it will APPEAR again somewhere near you
             self.respawning -= dt
-            self.fade = max(0.0, self.fade - dt * 1.5)
+            self.fade = max(0.0, self.fade - dt * 2.5)
             if self.respawning <= 0:
-                self.teleport_far(player, world, rng)
+                self.mode, self.timer = "hidden", float(rng.uniform(1.0, 3.5))
             return
-        self.fade = min(1.0, self.fade + dt * 0.8)
 
         self.lit += ((1.0 if lit else 0.0) - self.lit) * min(1.0, dt * 10)
         to_player = player.pos - self.pos
         to_player.y = 0
         dist = glm.length(to_player)
-        if dist > 0.01:
-            self.yaw = angle_lerp(self.yaw, math.atan2(to_player.x, to_player.z), min(1.0, dt * 4))
+        mode = getattr(self, "mode", "hidden" if self.fade < 0.05 else "still")
+        self.timer = getattr(self, "timer", 0.0) - dt
+        self.just_appeared = False
 
-        if lit:
+        # it does not WALK to you.  It is somewhere else, then suddenly it is THERE:
+        #   hidden -> appear (fades in fast) -> still (stares) -> lunge (a sudden dash) -> still ...
+        if mode == "hidden":
+            self.fade = max(0.0, self.fade - dt * 4)
+            if self.timer <= 0 and self.appear_near(player, world, rng):
+                mode, self.timer = "appear", 0.35
+                self.just_appeared = True
+        elif mode == "appear":
+            self.fade = min(1.0, self.fade + dt / 0.35)
+            if self.timer <= 0:
+                mode, self.timer = "still", float(rng.uniform(0.8, 2.0))
+                self.lunges = 0
+        elif dist > 30:                                              # you got away: it vanishes...
+            mode, self.timer = "hidden", float(rng.uniform(2.0, 5.0))
+        elif mode == "still":
+            self.fade = min(1.0, self.fade + dt * 3)
+            if self.timer <= 0 and not lit:
+                if getattr(self, "lunges", 0) >= 3 and rng.random() < 0.5:
+                    mode, self.timer = "hidden", float(rng.uniform(0.6, 2.0))   # ...and comes back elsewhere
+                else:
+                    mode, self.timer = "lunge", float(rng.uniform(0.3, 0.55))
+                    self.lunges = getattr(self, "lunges", 0) + 1
+        elif mode == "lunge":
+            if lit or self.timer <= 0:
+                mode, self.timer = "still", float(rng.uniform(0.7, 2.2))
+            elif dist > 0.01:
+                step = glm.normalize(to_player) * self.speed * 2.6 * dt  # a sudden, fast dash
+                new = world.collide(self.pos + step, 0.45)
+                self.pos = glm.vec3(new.x, world.walk_height(new.x, new.z), new.z)
+        self.mode = mode
+
+        if dist > 0.01 and mode != "hidden":                         # the head snaps round, it does not turn smoothly
+            want = math.atan2(to_player.x, to_player.z)
+            if abs((want - self.yaw + math.pi) % (2 * math.pi) - math.pi) > 0.35:
+                self.yaw = want
+        if lit and mode in ("still", "lunge"):
             self.burn += dt
-            if self.burn > 3.0:         # held in the light for 3 s -> it gives up for now
+            if self.burn > 3.0:         # held in the light for 3 s -> it vanishes for now
                 self.burn = 0.0
-                self.respawning = 6.0
-            return                      # frozen: no movement at all
-        self.burn = max(0.0, self.burn - dt * 0.5)
+                self.respawning = float(rng.uniform(5, 9))
+        else:
+            self.burn = max(0.0, self.burn - dt * 0.5)
 
-        speed = self.speed * (1.9 if dist > 28 else 1.0)          # catches up when far away
-        step = glm.normalize(to_player) * speed * dt if dist > 0.01 else glm.vec3(0)
-        # steer around trees: add a push away from nearby obstacles
-        new = world.collide(self.pos + step, 0.45)
-        self.pos = glm.vec3(new.x, world.walk_height(new.x, new.z), new.z)
-        self.phase += dt * speed * 1.6
+    def appear_near(self, player, world, rng):
+        """Choose a spot 7-13 m from the player - most often BEHIND or beside it."""
+        for _ in range(60):
+            behind = rng.random() < 0.65
+            a = player.yaw + math.pi + rng.uniform(-1.3, 1.3) if behind else player.yaw + rng.uniform(-0.9, 0.9)
+            d = rng.uniform(7, 13)
+            x, z = player.pos.x + math.sin(a) * d, player.pos.z + math.cos(a) * d
+            lim = world.L - 3
+            if not (abs(x) < lim and -lim < z < world.gate.z - 4):
+                continue
+            q = world.collide(glm.vec3(x, 0, z), 0.6)
+            if abs(q.x - x) + abs(q.z - z) > 0.01:                    # inside a tree or a wall
+                continue
+            if world.in_water(x, z) and rng.random() < 0.5:
+                continue
+            self.pos = glm.vec3(x, world.walk_height(x, z), z)
+            self.yaw = math.atan2(player.pos.x - x, player.pos.z - z)
+            return True
+        return False
 
     def teleport_far(self, player, world, rng, dist=(32, 45)):
         for _ in range(200):
