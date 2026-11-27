@@ -110,6 +110,7 @@ class Game:
         }
         Dragon.load_meshes(self.tex["white"])
         Wraith.load_meshes(self.tex["white"])
+        Creature.load_meshes(self.tex["white"])
         self.post = PostFX()
         self.shadow = LanternShadow(size=1024, far=8.5)
         self.snowfall = Snowfall()
@@ -1060,7 +1061,7 @@ class Game:
         playing = self.state == "play"
         s = self.surge if playing else 0.0
         p = self.player
-        a.set_loop("wind", (0.22 + 0.35 * s) if self.state in ("play", "title", "paused") else 0.1, dt)
+        a.set_loop("wind", (0.45 + 0.4 * s) if self.state in ("play", "title", "paused") else 0.2, dt)
         # breaking into a run: a faint dash whoosh
         run_now = p.running > 0.5
         if playing and run_now and not getattr(self, "_was_running", False):
@@ -1076,6 +1077,11 @@ class Game:
             burst = self.ride.burst[0] < self.ride.s < self.ride.burst[1]
             a.set_loop("rumble", 0.6 if burst else 0.0, dt, 1.0)
         a.set_loop("heartbeat", (min(1.0, self.danger * 1.3) ** 1.5 * 0.9) if playing else 0.0, dt, 2.0)
+        # a gust of real wind now and then
+        self._gust = getattr(self, "_gust", 8.0) - dt
+        if self._gust <= 0 and playing:
+            self._gust = float(self.rng.uniform(9, 20))
+            self.sound("gust", 0.35 + 0.3 * s)
         # ghosts whisper now and then when they are near
         self.whisper_timer -= dt
         if playing and self.whisper_timer <= 0:

@@ -13,11 +13,20 @@ They are loaded from `assets/` by `models.py` (textures resized to 1024 x 1024).
 | Medieval Pentagon Castle | Sereib | CC BY 4.0 (reduced to 150k triangles and recoloured, see tools/blender/castle.py) | https://sketchfab.com/3d-models/medieval-pentagon-castle-aa352f61de1646209a36f634e6b6dc27 |
 | Rusty Coal Rail Cart | Sketchfab (see assets/rail_cart_game/license.txt) | CC BY 4.0 (reduced in Blender) | https://sketchfab.com/3d-models/rusty-coal-rail-cart-7d1341965bb245279cc2bb91fdc2de51 |
 | Gotischer Turm | Sketchfab (see assets/gothic_tower_game/license.txt) | CC BY-NC 4.0 (reduced in Blender) | https://sketchfab.com/3d-models/gotischer-turm-1e38e06b5a914d5e807d1d06c32a1b7e |
+| Fantastic castle | Sketchfab (see assets/fantastic_castle_game/license.txt) | CC BY 4.0 (simplified in Blender) | https://sketchfab.com/3d-models/fantastic-castle-08a018e4e7b3486dbec7b0341be3aeb4 |
+| Free cliff rock | Sketchfab (see assets/cliff_game/license.txt) | CC BY 4.0 (reduced in Blender) | https://sketchfab.com/3d-models/free-cliff-rock-75fb6b34dc0d46259dedc8c7cd94e7b7 |
+| Wooden Lamp Post | Sketchfab (see assets/lamp post/license.txt) | CC BY-NC 4.0 | https://sketchfab.com/3d-models/wooden-lamp-post-medieval-fantasy-lantern-7272ba80886d4d9d897d783c708adb2d |
+| Ghost Daughter | Sketchfab (see assets/ghost daughter/license.txt) | CC BY-NC 4.0 | https://sketchfab.com/3d-models/ghost-daughter-89850ac12e0f468582d4d0dcebd4efbc |
 | Good Ol' Well | mikelkel2 | CC BY 4.0 | https://sketchfab.com/3d-models/good-ol-well-9eadcb31e4b445c8978e791fcce548fe |
 
 Licences: CC BY 4.0 - https://creativecommons.org/licenses/by/4.0/ ,
 CC BY-NC 4.0 - https://creativecommons.org/licenses/by-nc/4.0/
 
 Made for this project in Blender with scripts (tools/blender/): the dragon, the castle's mountain,
-the wraith's robe, hood, sleeves and hands.
+the wraith's robe, hood, sleeves and hands, the two ghosts (the white lady, the reaper).
+
+Textures: Poly Haven (https://polyhaven.com), CC0 - forest ground, pine bark, rock face, medieval
+blocks, old planks, rusty metal, snow, mud (resources/textures_hd).
+Sounds: OpenGameArt (https://opengameart.org), CC0 - storm wind ("Storm Arwen 2022"), wind gust,
+tree creak, low rumbling (made into loops by tools/prepare_sounds.py).
 Everything else (characters, trees, terrain, textures, shaders, sounds) was made for this project.

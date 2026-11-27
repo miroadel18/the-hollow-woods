@@ -18,3 +18,10 @@ assets/castle/
 # original downloads that are reduced in Blender before use (the _game folders are used)
 assets/rail cart/
 assets/trum/
+# raw sound downloads (tools/prepare_sounds.py turns them into resources/sounds/*.wav)
+resources/sounds/*.flac
+resources/sounds/*.zip
+resources/sounds/*.mp3
+resources/sounds/tree_creak_0.ogg
+assets/fantastic_castle/
+assets/cliff rock/

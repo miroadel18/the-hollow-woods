@@ -461,55 +461,45 @@ class Creature:
         self._parts_key = key
         return self._parts
 
+    MESHES = None
+
+    @classmethod
+    def load_meshes(cls, white_texture):
+        import models
+        cls.MESHES = {n: models.get("ghost_reaper_" + n, white_texture, keep_origin=True).parts[0][0]
+                      for n in ("body", "void", "arm", "hand")}
+
     def _build_parts(self):
+        """The REAPER (tools/blender/ghosts.py): a tall hooded robe falling into long torn
+        strands, an empty black hood, long pale bony hands.  Hierarchy: root (floats, bobs,
+        sways) -> body -> shoulder joints -> arm + hand.  One arm reaches for you while it
+        hunts; in your light it raises both arms to shield the empty hood."""
+        G = self.MESHES
         out = []
-        bone, robe_col = (0.6, 0.58, 0.52), (0.22, 0.24, 0.29)
+        robe, bone = (0.07, 0.065, 0.08), (0.62, 0.6, 0.64)
         jitter = self.lit * 0.05                                     # shudders in the light
         j = lambda k: math.sin(self.time * 47 + k) * jitter
-        alpha = 0.9 * self.fade
-        eye = (2.2, 0.35, 0.2) if self.lit < 0.5 else (2.4, 2.2, 2.0)    # red when hunting, white-hot when lit
-        eye = tuple(c * self.fade for c in eye)
+        alpha = 0.92 * self.fade
         t = self.time
-        hover = 0.35 + 0.12 * math.sin(t * 1.3)
-        root = R(T(IDENTITY, self.pos.x + j(1), self.pos.y + hover, self.pos.z + j(2)), self.yaw, Y)
         hunting = 0.0 if self.lit > 0.5 else 1.0
-        body = R(root, 0.18 * hunting + 0.05 * math.sin(t * 0.8), X)             # leans towards you
-
-        # the robe: a simulated cloth hung from the shoulders
-        self._update_robe(body)
-        if self.robe.pos is not None:
-            out.append(Part(self.robe.upload(), IDENTITY, "cloth", robe_col, alpha=alpha))
-
-        out.append(Part("sphere", S(T(body, 0, 2.47, -0.02), 0.95, 0.3, 0.6), "cloth", robe_col, alpha=alpha))
-        # a tall POINTED hood (like a reaper's), open at the front: darkness, a skull, two eyes
-        head = R(T(body, 0, 2.62, 0.04), -0.3 * hunting + math.sin(t * 0.9) * 0.12 + j(3) * 4, X)
-        head = R(head, math.sin(t * 0.6) * 0.18, Z)                                 # tilted, uncanny
-        hood = R(T(head, 0, -0.05, -0.08), -0.35, X)                                # the point leans back
-        out.append(Part("cone", S(hood, 1.0, 0.8, 1.0), "cloth", robe_col, alpha=alpha))
-        out.append(Part("sphere", S(T(head, 0, 0.3, 0.02), 0.5, 0.42, 0.5), "cloth", robe_col, alpha=alpha))
-        out.append(Part("sphere", S(T(head, 0, 0.28, 0.2), 0.36, 0.42, 0.2), "white", (0, 0, 0), alpha=alpha))  # the dark face
-        skull = T(head, 0, 0.26, 0.24)
-        out.append(Part("sphere", S(skull, 0.24, 0.3, 0.2), "stone", bone, alpha=alpha))
-        jaw = R(T(skull, 0, -0.2, 0.04), 0.25 + 0.2 * abs(math.sin(t * 1.7)) * hunting, X)   # the jaw hangs open
-        out.append(Part("sphere", S(T(jaw, 0, -0.04, 0.03), 0.19, 0.12, 0.2), "stone", bone, alpha=alpha))
-        for sx in (-0.085, 0.085):
-            out.append(Part("sphere", S(T(skull, sx, 0.05, 0.22), 0.075, 0.07, 0.05), "white", (0, 0, 0), alpha=alpha))
-            out.append(Part("sphere", S(T(skull, sx, 0.05, 0.25), 0.032, 0.032, 0.02), "white", (0, 0, 0), eye,
-                            alpha=self.fade))
-        # long bony arms: reaching for you while hunting, raised to shield the face in the light
+        hover = 0.3 + 0.14 * math.sin(t * 1.2)
+        root = R(T(IDENTITY, self.pos.x + j(1), self.pos.y + hover, self.pos.z + j(2)), self.yaw, Y)
+        body = S(R(R(root, 0.12 * hunting + 0.04 * math.sin(t * 0.8), X), 0.04 * math.sin(t * 0.6), Z), 1.35, 1.35, 1.35)
+        out.append(Part(G["body"], body, "wool", robe, alpha=alpha))
+        out.append(Part(G["void"], body, "white", (0, 0, 0), alpha=self.fade))
+        glint = 0.6 * hunting * self.fade * (0.6 + 0.4 * math.sin(t * 2.3))
+        for sx in (-0.05, 0.05):                                     # two faint sparks deep in the hood
+            out.append(Part("sphere", S(T(body, sx, 2.27, 0.1), 0.018, 0.012, 0.01), "white", (0, 0, 0),
+                            (glint * 1.4, glint * 0.25, glint * 0.15), alpha=self.fade))
         for side in (1, -1):
-            reach = 1.25 * hunting + 0.25 * math.sin(t * 1.1 + side)
-            shield = (1.0 - hunting)
-            sh = R(T(body, 0.33 * side, 2.42, 0.02), -reach - 1.9 * shield, X)
-            sh = R(sh, (0.18 + 0.5 * shield) * side, Z)
-            out.append(Part("cap_sleeve2", S(sh, 1.15, 1.6, 1.15), "cloth", robe_col, alpha=alpha))
-            el = R(T(sh, 0, -0.6, 0), -0.5 - 0.35 * math.sin(t * 1.4 + side) - 0.6 * shield, X)
-            out.append(Part("cyl", S(T(el, 0, -0.85, 0), 0.04, 0.85, 0.04), "stone", bone, alpha=alpha))
-            hand = T(el, 0, -0.86, 0)
-            out.append(Part("sphere", S(hand, 0.07, 0.1, 0.05), "stone", bone, alpha=alpha))
-            for k in range(4):                                                     # claws
-                c = R(R(T(hand, (k - 1.5) * 0.03, -0.05, 0), (k - 1.5) * 0.16, Z), 0.35 + 0.2 * math.sin(t * 3 + k), X)
-                out.append(Part("cyl", S(T(c, 0, -0.34, 0), 0.012, 0.34, 0.012), "stone", bone, alpha=alpha))
+            reach = (1.35 if side == 1 else 0.3) * hunting + 0.12 * math.sin(t * 1.1 + side)
+            shield = 1.0 - hunting
+            sh = R(T(body, 0.34 * side, 2.0, 0.02), -reach - 2.1 * shield, X)
+            sh = R(sh, (0.12 + 0.45 * shield) * side, Z)
+            if side == -1:
+                sh = S(sh, -1, 1, 1)                                 # the right arm is the left one mirrored
+            out.append(Part(G["arm"], sh, "wool", robe, alpha=alpha))
+            out.append(Part(G["hand"], sh, "stone", bone, emission=(0.05, 0.05, 0.07), alpha=alpha))
         return out
 
     def _update_robe(self, body):

@@ -191,6 +191,16 @@ class Audio:
         pygame.mixer.set_num_channels(24)
         pygame.mixer.set_reserved(len(LOOPS))
         bank = make_bank()
+        # REAL RECORDINGS replace synthesised sounds when they are there
+        # (resources/sounds, made by tools/prepare_sounds.py from CC0 recordings)
+        folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "resources", "sounds")
+        for name in ("wind", "rumble", "creak", "gust"):
+            path = os.path.join(folder, name + ".wav")
+            if os.path.exists(path):
+                import wave
+                with wave.open(path) as f:
+                    data = np.frombuffer(f.readframes(f.getnframes()), np.int16).astype(np.float32) / 32768
+                bank[name] = data
         self.sounds = {name: self._to_sound(data) for name, data in bank.items()}
         self.loop_channels = {}
         for k, name in enumerate(LOOPS):
