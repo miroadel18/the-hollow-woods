@@ -515,9 +515,9 @@ def generate_all(force=False):
 # Photographic textures (Poly Haven, CC0) that REPLACE some of the painted ones.
 # The colour of each photo is darkened/tinted a little so it sits in the same moody palette.
 HD_DIR = os.path.join(RESOURCES, "textures_hd")
-HD = {   # our name: (Poly Haven texture, brightness)
-    "ground_grass": ("leaves_forest_ground", 0.62),
-    "ground_forest": ("leaves_forest_ground", 0.62),
+HD = {   # our name: (Poly Haven texture, brightness[, how much of the photo: the rest is our painted texture])
+    "ground_grass": ("leaves_forest_ground", 0.62, 0.45),     # fewer leaves: mostly the painted soil
+    "ground_forest": ("leaves_forest_ground", 0.62, 0.45),
     "mud": ("brown_mud_leaves_01", 0.9),
     "snow": ("snow_02", 1.0),
     "bark": ("pine_bark", 0.9),
@@ -530,7 +530,8 @@ HD = {   # our name: (Poly Haven texture, brightness)
 
 
 def _hd_image(name):
-    src, k = HD[name]
+    src, k = HD[name][:2]
+    mix = HD[name][2] if len(HD[name]) > 2 else 1.0
     path = os.path.join(HD_DIR, src + "_diff.jpg")
     if not os.path.exists(path):
         return None
@@ -538,6 +539,9 @@ def _hd_image(name):
     a = np.asarray(img, dtype=np.float32) * k
     grey = a.mean(axis=2, keepdims=True)
     a = grey + (a - grey) * 0.7                     # a bit less colour: the cold, foggy palette
+    if mix < 1.0:                                   # blend with our own painted texture
+        own = Image.open(os.path.join(TEX_DIR, name + ".png")).convert("RGB").resize(img.size)
+        a = a * mix + np.asarray(own, dtype=np.float32) * (1.0 - mix)
     return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
 
 

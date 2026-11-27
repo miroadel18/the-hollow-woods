@@ -86,15 +86,6 @@ def make_bank(seed=7):
     S["rumble"] = shaped_noise(12, band(25, 90, 2.0), rng) * slow_lfo(n, 1 / 4, 0.5)
     n2 = int(4 * RATE)
     S["cloth"] = shaped_noise(4, band(500, 3500, 1.2), rng) * slow_lfo(n2, 1.0, 0.6) * 0.6
-    # heartbeat loop: lub-dub at 72 bpm (exactly 6 beats in 5 s)
-    hb = np.zeros(int(5 * RATE))
-    beat = int(RATE * 60 / 72)
-    thump = tone([48, 96], 0.25) * env(int(0.25 * RATE), 0.005, 0.06)
-    for k in range(6):
-        for off, amp in ((0, 1.0), (int(0.28 * RATE), 0.7)):
-            i = k * beat + off
-            hb[i:i + len(thump)] += thump[:len(hb) - i] * amp
-    S["heartbeat"] = hb
 
     # --- one-shots ---
     m = int(2.6 * RATE)
@@ -104,10 +95,18 @@ def make_bank(seed=7):
     roar = growl * 0.6 + shaped_noise(2.6, band(150, 1800, 1.5), rng) * 0.6
     S["roar"] = roar * env(m, 0.25, 0.9, 0.15) * slow_lfo(m, 11, 0.35)
 
-    m = int(1.8 * RATE)
-    breath = shaped_noise(1.8, band(1800, 6000, 2.0), rng)
-    formant = shaped_noise(1.8, band(600, 1100, 4.0), rng)
-    S["whisper"] = (breath * 0.6 + formant * 0.5) * env(m, 0.3, 0.6) * slow_lfo(m, 4.5, 0.7)
+    # a ghost's long, slow exhale: breath noise with a soft formant that drifts down in pitch;
+    # one smooth swell, no flutter (the old tremolo sounded like ticking)
+    m = int(2.8 * RATE)
+    breath = shaped_noise(2.8, band(1500, 5500, 1.6), rng)
+    formant = shaped_noise(2.8, band(550, 900, 4.0), rng)
+    swell = np.sin(np.linspace(0, np.pi, m)) ** 1.6
+    S["whisper"] = (breath * 0.55 + formant * 0.45) * swell
+    # wading: water sloshing round the legs (low noise, a bubbly wobble, a soft attack)
+    m = int(0.6 * RATE)
+    water = shaped_noise(0.6, band(180, 1400, 1.5), rng)
+    bubbles = 0.7 + 0.3 * np.sin(np.cumsum(np.full(m, 2 * np.pi * 14 / RATE)) + rng.uniform(0, 6))
+    S["slosh"] = water * bubbles * env(m, 0.06, 0.18) * 0.8
 
     # the flame flees: a breath sucked in BACKWARDS (a swell that cuts off) over a low,
     # out-of-tune cluster that slides down - uneasy, not cheerful
@@ -184,7 +183,7 @@ def make_bank(seed=7):
 # ----------------------------------------------------------------------
 # playback
 # ----------------------------------------------------------------------
-LOOPS = ("wind", "drone", "rumble", "cloth", "heartbeat")
+LOOPS = ("wind", "drone", "rumble", "cloth")
 
 
 class Audio:

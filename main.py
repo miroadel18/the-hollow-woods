@@ -1061,31 +1061,36 @@ class Game:
         playing = self.state == "play"
         s = self.surge if playing else 0.0
         p = self.player
-        a.set_loop("wind", (0.45 + 0.4 * s) if self.state in ("play", "title", "paused") else 0.2, dt)
-        # breaking into a run: a faint dash whoosh
+        # the wind: low and ominous underneath; now and then a swoosh of air passes by
+        a.set_loop("wind", (0.16 + 0.22 * s) if self.state in ("play", "title", "paused") else 0.1, dt)
+        in_water = self.world.in_water(p.pos.x, p.pos.z) if playing else False
         run_now = p.running > 0.5
-        if playing and run_now and not getattr(self, "_was_running", False):
-            self.sound("swoosh", 0.35)
+        if playing and run_now and not in_water and not getattr(self, "_was_running", False):
+            self.sound("swoosh", 0.3)                      # breaking into a run: a faint dash whoosh
         self._was_running = run_now
+        # wading through water: sloshing with every stride (no air whoosh in water)
+        self._slosh = getattr(self, "_slosh", 0.0) - dt * (1.6 if run_now else 1.0)
+        if playing and in_water and p.moving > 0.5 and self._slosh <= 0:
+            self._slosh = 0.55
+            self.sound("slosh", 0.45)
         a.set_loop("drone", (0.22 + 0.35 * s) if playing else 0.0, dt, 0.5)
         a.set_loop("rumble", 0.55 * s, dt, 0.5)
-        a.set_loop("cloth", (0.18 * p.moving + 0.3 * p.running) if playing else 0.0, dt, 4.0)
+        a.set_loop("cloth", (0.05 * p.moving + 0.08 * p.running) if playing else 0.0, dt, 4.0)   # silent when still
         if self.ride is not None and playing:                  # riding: wind and cape follow the speed
             v = self.ride.speed
             a.set_loop("wind", 0.12 + 0.03 * v, dt)
             a.set_loop("cloth", 0.05 + 0.025 * v, dt, 4.0)
             burst = self.ride.burst[0] < self.ride.s < self.ride.burst[1]
             a.set_loop("rumble", 0.6 if burst else 0.0, dt, 1.0)
-        a.set_loop("heartbeat", (min(1.0, self.danger * 1.3) ** 1.5 * 0.9) if playing else 0.0, dt, 2.0)
         # a gust of real wind now and then
         self._gust = getattr(self, "_gust", 8.0) - dt
         if self._gust <= 0 and playing:
-            self._gust = float(self.rng.uniform(9, 20))
-            self.sound("gust", 0.35 + 0.3 * s)
+            self._gust = float(self.rng.uniform(14, 35))       # random, rare
+            self.sound("gust", 0.22 + 0.2 * s)
         # ghosts whisper now and then when they are near
         self.whisper_timer -= dt
         if playing and self.whisper_timer <= 0:
-            self.whisper_timer = float(self.rng.uniform(5, 10))
+            self.whisper_timer = float(self.rng.uniform(12, 30))  # rare and random, never a rhythm
             near = [c for c in self.creatures if c.active and c.fade > 0.5 and c.distance_to(p.pos) < 28]
             if near:
                 c = min(near, key=lambda c: c.distance_to(p.pos))
@@ -1305,7 +1310,7 @@ class Game:
 
         if s in ("play", "note", "paused"):
             p = self.player
-            # danger: red heartbeat around the screen edges
+            # danger: darkness creeping in from the screen edges
             if getattr(self, "danger", 0) > 0:
                 # the darkness closes in from the edges, pulsing with the heartbeat
                 beat = 0.75 + 0.25 * abs(math.sin(self.time * (3 + 5 * self.danger)))
