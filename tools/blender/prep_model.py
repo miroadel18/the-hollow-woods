@@ -82,6 +82,11 @@ tris = sum(len(p.vertices) - 2 for p in obj.data.polygons)
 #   ((P.x - ox) * s,  (P.z - oz) * s,  -(P.y - oy) * s)        (glTF is Y-up)
 print("PREP_OUT tris %d  scale %.5f  origin %.4f %.4f %.4f  size %.3f %.3f %.3f" % (
     tris, s, *origin, *((hi - lo) * s)))
+# textures: the game shrinks them to 1024 px anyway (models.py), so store them at 1024
+for img in bpy.data.images:
+    if img.size[0] > 1024 or img.size[1] > 1024:
+        f = 1024 / max(img.size)
+        img.scale(max(1, int(img.size[0] * f)), max(1, int(img.size[1] * f)))
 os.makedirs(dst, exist_ok=True)
 bpy.ops.export_scene.gltf(filepath=os.path.join(dst, "scene.gltf"), export_format="GLTF_SEPARATE",
                           export_apply=True, export_texture_dir="textures")
