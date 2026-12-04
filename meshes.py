@@ -57,6 +57,10 @@ class Mesh:
         """New vertex data, same layout and count (e.g. the cloth every frame)."""
         vertices = np.ascontiguousarray(vertices, dtype=np.float32)
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self.vbo)
+        # ORPHANING: ask for a fresh buffer first.  Writing into the old one while the
+        # GPU may still be drawing last frame's cape would make the CPU wait for the GPU
+        # (a stall = a visible hitch).  The driver recycles the old buffer later.
+        GL.glBufferData(GL.GL_ARRAY_BUFFER, vertices.nbytes, None, GL.GL_DYNAMIC_DRAW)
         GL.glBufferSubData(GL.GL_ARRAY_BUFFER, 0, vertices.nbytes, vertices)
 
     def draw(self):

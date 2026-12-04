@@ -495,6 +495,31 @@ class World:
             r = self._bare_tree(x, z, rng.uniform(7, 12))
             self.circles.append((x, z, r + 0.15))
             self.tree_circles.add((x, z, r + 0.15))
+        # FILL THE BALD SPOTS: random scattering leaves open patches here and there.
+        # Walk a grid over the map; wherever no tree stands within 'gap' metres (and the
+        # spot is free: not the path, a ruin or a flame site), plant one more tree.
+        gap = cfg.get("tree_gap", 0.0)
+        if gap > 0:
+            trees = np.array([(x, z) for x, z, _ in self.tree_circles]).reshape(-1, 2)
+            step = gap * 0.8
+            for gx in np.arange(inner[0] + step / 2, inner[1], step):
+                for gz in np.arange(inner[2] + step / 2, inner[3], step):
+                    x = float(gx + rng.uniform(-step, step) * 0.35)
+                    z = float(gz + rng.uniform(-step, step) * 0.35)
+                    if len(trees) and np.min(np.hypot(trees[:, 0] - x, trees[:, 1] - z)) < gap:
+                        continue
+                    if not self._free(x, z, 0.0) or self.path_dist(x, z) < 4.0:
+                        continue
+                    if any((x - cx) ** 2 + (z - cz) ** 2 < (cr + 1.0) ** 2 for cx, cz, cr in self.circles):
+                        continue
+                    if rng.random() < 0.65:
+                        r = self._pine(x, z, rng.uniform(8, 14))
+                    else:
+                        r = self._bare_tree(x, z, rng.uniform(7, 12))
+                    self.circles.append((x, z, r + 0.15))
+                    self.tree_circles.add((x, z, r + 0.15))
+                    trees = np.vstack([trees, [x, z]])
+                    self.gap_trees = getattr(self, "gap_trees", 0) + 1
         for x, z in self._scatter_points(cfg["rocks"], 3.0, inner, 1.0, path_clear=2.5):
             s = rng.uniform(0.4, 1.4)
             m = T(x, self.ground(x, z) - s * 0.25, z)

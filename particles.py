@@ -117,6 +117,8 @@ class ParticleSystem:
         data = data[: MAX * 6]
         GL.glBindVertexArray(self.vao)
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self.vbo)
+        # orphan the buffer first (it is filled several times per frame): no waiting for the GPU
+        GL.glBufferData(GL.GL_ARRAY_BUFFER, MAX * 6 * FLOATS * 4, None, GL.GL_DYNAMIC_DRAW)
         GL.glBufferSubData(GL.GL_ARRAY_BUFFER, 0, data.nbytes, data)
         GL.glDrawArrays(GL.GL_TRIANGLES, 0, len(data))
 

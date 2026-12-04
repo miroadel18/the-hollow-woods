@@ -218,7 +218,9 @@ class Game:
         chance = cfg.get("fog_surge_chance", 0.6)
         self.surge_next = float(self.rng.uniform(45, 120)) if self.rng.random() < chance else None
         self.compute_env()
+        self.warm_up()
         self.messages = []
+        gc.collect()                        # the warm-up's leftovers, before play starts
 
     def stick_top(self, i):
         return self.world.sticks[i] + glm.vec3(0.03, 2.05, 0)
@@ -596,6 +598,34 @@ class Game:
             sky_visibility=min(1.0, cfg["sky_visibility"] * (1.0 - 0.85 * s) * (2.0 - fm)),
             look=look,
         )
+
+    def warm_up(self):
+        """Draw a few hidden frames with EVERYTHING on screen once (a ghost right in
+        front of the camera, the fog surge, particles, the lantern shadow).  The graphics
+        driver prepares shaders and states the first time they are used; doing that now,
+        behind the loading screen, means no hitch the first time a ghost appears."""
+        if self.ride is not None or self.window is None:
+            return
+        saved = (self.state, self.surge, self.camera.yaw, self.camera.pitch)
+        p = self.player
+        ghost = Creature(p.pos, 4.0)
+        f = glm.vec3(math.sin(self.camera.yaw), 0, math.cos(self.camera.yaw))
+        ghost.pos = p.pos + f * 4.0
+        ghost.active, ghost.fade, ghost.lit = True, 1.0, 1.0
+        self.creatures.append(ghost)
+        self.state, self.surge = "play", 1.0
+        self.particles.emit(p.pos + f * 3 + glm.vec3(0, 1, 0), 40, (0.5, 0.5, 0.5), (0, 0.5, 0),
+                            (0.5, 0.5, 0.5), (1.0, 0.6, 0.2, 1.0), 0.3, 0.05)
+        self.particles.emit(p.pos + f * 3 + glm.vec3(0, 1, 0), 40, (0.5, 0.5, 0.5), (0, 0.5, 0),
+                            (0.5, 0.5, 0.5), (0.5, 0.5, 0.5, 0.4), 0.3, 0.1, additive=False)
+        for _ in range(3):
+            self.camera.update(1 / 60, p, self.world)
+            ghost.parts()
+            self.render()
+        GL.glFinish()                                   # wait until the GPU really did it all
+        self.creatures.remove(ghost)
+        self.state, self.surge, self.camera.yaw, self.camera.pitch = saved
+        self.particles.update(10.0, 0.0, p.pos, self.world)      # the test sparks die at once
 
     # ==================================================================
     # update
@@ -1483,7 +1513,10 @@ class Game:
         self.update(min(dt, 0.05))
         self.update_audio(min(dt, 0.05))
         self.render()
-        self.cpu_ms = self.cpu_ms * 0.9 + (_t.perf_counter() - t0) * 1000 * 0.1
+        spent = (_t.perf_counter() - t0) * 1000
+        self.cpu_ms = self.cpu_ms * 0.9 + spent * 0.1
+        if dt > 0.08 and self.state == "play" and not self.selftest:     # report a hitch (helps to find it)
+            print(f"[slow frame] {dt * 1000:.0f} ms  (game code {spent:.0f} ms)  t={self.time:.1f}s")
         self._fps_frames += 1
         self._fps_time += dt
         if self._fps_time >= 0.5:

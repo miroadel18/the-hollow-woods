@@ -44,6 +44,7 @@ LEVELS = [
         look=dict(saturation=0.42, contrast=1.12, exposure=0.9, grade=(0.97, 1.0, 1.04), grain=0.045, vignette=0.55),
         pine_trees=180,
         dead_trees=105,
+        tree_gap=6.0,                       # no open patch wider than this without a tree
         rocks=50,
         logs=13,
         bushes=200,
