@@ -230,13 +230,23 @@ class World:
     def ground(self, x, z):
         return float(self.height(x, z))
 
+    def surface(self, x, z):
+        """What cloth rests on: the ground, or the ICE over the frozen water (numpy-friendly)."""
+        h = self.height(x, z)
+        if self.water_level is not None and self.cfg.get("frozen"):
+            h = np.maximum(h, self.water_level + 0.02)
+        return h
+
     def walk_height(self, x, z):
         h = self.ground(x, z)
         if self.water_level is not None:
-            h = max(h, self.water_level - 0.45)
+            # frozen water: you float over the ICE; open water: you wade in it
+            h = max(h, self.water_level + 0.02 if self.cfg.get("frozen") else self.water_level - 0.45)
         return h
 
     def in_water(self, x, z):
+        if self.cfg.get("frozen"):
+            return False
         return self.water_level is not None and self.ground(x, z) < self.water_level - 0.05
 
     def _build_terrain(self):
@@ -362,6 +372,20 @@ class World:
             for name, (dx, dz) in (("camp", (2.2, -2.6)), ("chapel", (3.0, 2.0))):
                 q = self.corner_spots[name] + glm.vec3(dx, 0, dz)
                 self.items.append(Item("battery", glm.vec3(q.x, 0, q.z)))
+        elif cfg.get("layout") == "frozen_mere":
+            # Chapter II: seven landmarks; three of them hide a seal (mere.py), no flame sticks
+            import mere
+            L = self.L
+            self.map_icon = {}
+            for name, ((fx, fz), radius, icon, _) in mere.SITES.items():
+                self.corner_spots[name] = self._corner_spot(fx * L, fz * L, radius)
+                self.map_icon[name] = icon
+            placed = list(self.corner_spots.values())
+            for _ in range(cfg["batteries"]):
+                p = self._pick(10, 12, placed)
+                placed.append(p)
+                self.items.append(Item("battery", p))
+                self.clear.append((p.x, p.z, 1.5))
         else:
             for _ in range(8):
                 p = self._pick(12, 14, stick_spots)
@@ -1132,6 +1156,9 @@ class World:
             self._fence_run(0.8, 0.96, -3.0)
             self._fence_run(0.84, 0.95, 3.2, broken=0.5)
             self._corner_landmarks()
+        elif cfg.get("layout") == "frozen_mere":
+            import mere
+            mere.build_sites(self)
         # lamps along the path (every chapter)
         for s in self.sticks:
             self._flame_stick(s)

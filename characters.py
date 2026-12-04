@@ -231,7 +231,7 @@ class Wraith(Character):
         air = getattr(self, "air", (0.0, 0.0, 0.0))                 # riding: the air rushing past
         wind = (wind[0] + air[0], wind[1] + air[1], wind[2] + air[2])
         self.cape.step(max(dt, 1e-3), anchors[:, :3], wind, np.linalg.inv(bm), bm,
-                       self._body_ellipse, self.world.height)
+                       self._body_ellipse, getattr(self.world, "surface", self.world.height))
 
     def parts(self):
         """Cached: built once per frame (it is asked for by the shadow pass AND the main pass)."""
@@ -567,10 +567,10 @@ class Creature:
         anchors = (np.array([[*p, 1.0] for p in self.ROBE_ARC]) @ bm.T)[:, :3]
         if self.fade < 0.02:                            # invisible (respawning): just follow along
             back = np.array([-math.sin(self.yaw), 0.0, -math.cos(self.yaw)])
-            self.robe.reset(anchors, back, self.world.height)
+            self.robe.reset(anchors, back, getattr(self.world, "surface", self.world.height))
             return
         wind = (0.5 + 0.4 * math.sin(now * 0.9), 0.15, 0.3 * math.sin(now * 1.3))
-        self.robe.step(max(dt, 1e-3), anchors, wind, np.linalg.inv(bm), bm, self._body_ellipse, self.world.height)
+        self.robe.step(max(dt, 1e-3), anchors, wind, np.linalg.inv(bm), bm, self._body_ellipse, getattr(self.world, "surface", self.world.height))
 
 
 # ======================================================================

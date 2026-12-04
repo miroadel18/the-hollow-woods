@@ -11,7 +11,8 @@ from glutils import texture_from_image
 S = 128                     # one icon cell while drawing (shrunk to 48 px)
 OUT = 48
 NAMES = ["well", "watchtower", "chapel", "collapsed", "statues", "camp", "stairs",
-         "house", "gate", "shrine", "arch", "graveyard", "castle", "seal"]
+         "house", "gate", "shrine", "arch", "graveyard", "castle", "seal",
+         "boat", "bell", "pier", "oak", "stones"]
 
 
 def _draw(name, d):
@@ -76,6 +77,30 @@ def _draw(name, d):
             d.rectangle([x, 26, x + 24, 56], fill=W)
         d.pieslice([52, 82, 76, 106], 180, 360, fill=(0, 0, 0, 0))
         d.rectangle([52, 94, 76, 112], fill=(0, 0, 0, 0))
+    elif name == "boat":                                    # a rowboat seen from the side
+        d.polygon([(10, 64), (118, 64), (100, 98), (28, 98)], fill=W)
+        d.line([(64, 64), (64, 20)], fill=W, width=t)
+        d.polygon([(70, 24), (104, 58), (70, 58)], fill=W)
+    elif name == "bell":                                    # a bell under a beam
+        d.rectangle([18, 14, 110, 26], fill=W)
+        d.line([(64, 26), (64, 36)], fill=W, width=t)
+        d.polygon([(48, 38), (80, 38), (100, 100), (28, 100)], fill=W)
+        d.rectangle([22, 98, 106, 108], fill=W)
+        d.ellipse([56, 104, 72, 120], fill=W)
+    elif name == "pier":                                    # planks on posts, ending over water
+        d.rectangle([8, 54, 92, 66], fill=W)
+        for x in (16, 48, 80):
+            d.rectangle([x, 66, x + 9, 104], fill=W)
+        for k in range(3):
+            d.arc([20 + k * 30, 100, 50 + k * 30, 120], 200, 340, fill=W, width=5)
+    elif name == "oak":                                     # a big dead tree
+        d.rectangle([56, 64, 72, 116], fill=W)
+        for a, b in (((64, 70), (24, 30)), ((64, 66), (104, 26)), ((64, 80), (16, 58)), ((64, 78), (112, 56)),
+                     ((44, 50), (40, 12)), ((86, 46), (90, 10))):
+            d.line([a, b], fill=W, width=t)
+    elif name == "stones":                                  # standing stones in a ring
+        for x, h in ((14, 54), (40, 36), (70, 36), (96, 54)):
+            d.rectangle([x, h, x + 20, 112], fill=W)
     elif name == "seal":                                    # a ring with a rune
         d.ellipse([16, 16, 112, 112], outline=W, width=t)
         d.line([(64, 34), (64, 94)], fill=W, width=t)

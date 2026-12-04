@@ -33,6 +33,7 @@ from characters import Character, Creature, Dragon, Part, Player, Wraith
 from glutils import Shader, create_window
 from hud import HUD
 from icons import MapIcons
+import mere
 from levels import ENDING, INTRO, LEVELS, TITLE
 from particles import ParticleSystem
 from postfx import PostFX
@@ -203,7 +204,10 @@ class Game:
         self.keys_found = 0
         self.level_time = 0.0
         self.scares = Scares(self)
+        # Chapter II: three seals found by the greater spirit's riddles (mere.py)
+        self.mere = mere.Seals(self) if cfg.get("layout") == "frozen_mere" else None
         self.fog_mult, self.frost, self.blobs, self.caption = 1.0, 0.0, [], None
+        self.caption_total = 7.0
         self.camera.fov = 60.0
         self.ride = Ride(self) if cfg.get("layout") == "ride" else None
         # Python's garbage collector: clean up once now, then FREEZE everything the chapter
@@ -448,6 +452,8 @@ class Game:
             elif key == glfw.KEY_B:
                 self.beam_enabled = not self.beam_enabled
                 self.say("Volumetric beam " + ("ON" if self.beam_enabled else "OFF"))
+            elif key == glfw.KEY_T and getattr(self, "mere", None) is not None:
+                self.mere.repeat_riddle()           # "say it again" (later: hold T to TALK to the spirit)
             elif key == glfw.KEY_E:
                 note = self.nearby_note()
                 if note is not None:
@@ -721,6 +727,9 @@ class Game:
                 self.particles.emit(it.pos + glm.vec3(0, 0.3, 0), 30, (0.1, 0.1, 0.1), (0, 0.8, 0),
                                     (0.8, 0.8, 0.8), (1.0, 0.65, 0.2, 1.0), 1.0, 0.05)
         self.update_flames(dt)
+        if self.mere is not None:
+            holding = (not self.selftest) and glfw.get_key(win, glfw.KEY_E) == glfw.PRESS
+            self.mere.update(dt, holding)
         if w.gate_unlocked:
             w.gate_open = min(1.0, w.gate_open + dt * 0.35)
             g = w.gate
@@ -960,6 +969,8 @@ class Game:
             f = 1.0 + 0.12 * math.sin(t * 17 + i * 2)
             m = glm.scale(glm.translate(IDENTITY, self.flame_pos(i) + glm.vec3(0, 0.08, 0)), glm.vec3(0.22, 0.46 * f, 0.22))
             self.draw(self.meshes["sphere"], m, "white", (0, 0, 0), (1.1, 1.6, 2.4))
+        if self.mere is not None and not minimap:
+            self.mere.draw()
         if not minimap:                          # far too small to see on the map
             self.draw_props(w.props)
         if not minimap:
@@ -1193,8 +1204,13 @@ class Game:
         w = self.world
         if w.water is not None:
             self.scene.set_vec2("uvOffset", self.time * 0.012, self.time * 0.007)
-            self.draw(w.water, IDENTITY, "water", (1.3, 1.6, 1.5), emission=(0.01, 0.025, 0.025),
-                      alpha=0.82, spec=1.2, shininess=96)
+            if self.cfg.get("frozen"):                      # ICE: pale, cracked, glossy, still
+                self.scene.set_vec2("uvOffset", 0, 0)
+                self.draw(w.water, IDENTITY, "ice", (0.95, 1.0, 1.06), emission=(0.01, 0.015, 0.022),
+                          alpha=0.95, spec=1.5, shininess=110)
+            else:
+                self.draw(w.water, IDENTITY, "water", (1.3, 1.6, 1.5), emission=(0.01, 0.025, 0.025),
+                          alpha=0.82, spec=1.2, shininess=96)
             self.scene.set_vec2("uvOffset", 0, 0)
         self.scene.set_vec3("rimColor", (0.45, 0.8, 1.2))          # the ghosts' cold glow
         for c in self.creatures:
@@ -1302,7 +1318,8 @@ class Game:
     def map_landmarks(self):
         """(icon name, world position) of every landmark shown on the minimap."""
         w = self.world
-        out = [(name, pos) for name, pos in getattr(w, "corner_spots", {}).items()]
+        icon = getattr(w, "map_icon", {})
+        out = [(icon.get(name, name), pos) for name, pos in getattr(w, "corner_spots", {}).items()]
         for name, (pos, _) in getattr(w, "landmark_spots", {}).items():
             if name in ("shrine", "arch"):
                 out.append((name, pos))
@@ -1406,7 +1423,7 @@ class Game:
                         (1, 1, 1, 0.9) if got else (0.6, 0.6, 0.6, 0.3))
                 ix += 28 * sc
             if self.ride is None:
-                h.text("SOUL FLAMES", ix + 8 * sc, H - pad - 60 * sc, 15, (0.7, 0.85, 1.0, 0.9))
+                h.text("SEALS" if self.mere is not None else "SOUL FLAMES", ix + 8 * sc, H - pad - 60 * sc, 15, (0.7, 0.85, 1.0, 0.9))
             # lantern OIL (bottom left): a thin amber bar that dims and flickers red when low
             bw, bh = (220 if not film else 0) * sc, 12 * sc
             bx, by = pad, pad + 26 * sc
@@ -1437,15 +1454,22 @@ class Game:
                        (0.8, 0.8, 0.8, 0.7), anchor="center")
                 self.draw_map_icons(h, x0, y0, size, sc)
             # prompts + messages
+            if s == "play" and self.mere is not None and self.mere.near is not None:
+                h.text("Hold  E  to break the seal", W / 2, H * 0.28, 20, (0.8, 0.9, 1.0, 0.95), anchor="center")
+                f = self.mere.hold / self.mere.BREAK_TIME
+                if f > 0:
+                    bw2 = 260 * sc
+                    h.rect(W / 2 - bw2 / 2, H * 0.28 - 18 * sc, bw2, 6 * sc, (0.05, 0.08, 0.12, 0.7))
+                    h.rect(W / 2 - bw2 / 2, H * 0.28 - 18 * sc, bw2 * min(1.0, f), 6 * sc, (0.55, 0.8, 1.0, 0.95))
             if s == "play" and self.nearby_note() is not None:
                 h.text("Press  E  to read", W / 2, H * 0.28, 20, (1, 0.95, 0.8, 0.95), anchor="center")
             if getattr(self, "frost", 0) > 0.01:                     # cold creeping in from the edges
                 h.fullscreen("vignette", (0.75, 0.85, 1.0, min(1.0, self.frost)))
             if self.caption is not None:                               # the spirit speaks (subtitles)
                 text, left = self.caption
-                a = min(1.0, left, 7.0 - left + 0.2)
+                a = min(1.0, left, getattr(self, "caption_total", 7.0) - left + 0.2)
                 y_sub = H * 0.05 if self.ride is not None else H * 0.1      # in the film: inside the lower bar
-                h.text(text, W / 2, y_sub, 21, (0.75, 0.88, 1.0, a), anchor="center", kind="note")
+                h.text(text, W / 2, y_sub, 21, (0.75, 0.88, 1.0, a), anchor="center", kind="note", wrap=70, align="center")
             y = H * 0.78
             for text, left in self.messages:
                 a = min(1.0, left)
@@ -1499,7 +1523,7 @@ class Game:
             h.text(cfg["hint"], W / 2, H * 0.34, 16, (0.75, 0.75, 0.75, 1), anchor="center")
             if self.rewards:
                 names = {"wick": "Everburning Wick (oil lasts longer)", "lens": "Old Lantern Lens (wider beam)",
-                         "map": "Ranger's Map (keys on minimap)"}
+                         "map": "Ranger's Map (keys on minimap)", "ring": "Elinor's Ring"}
                 h.text("Carrying:  " + "   +   ".join(names.get(r, r) for r in sorted(self.rewards)), W / 2, H * 0.27,
                        15, (1.0, 0.85, 0.5, 0.9), anchor="center")
             h.text("Press ENTER", W / 2, H * 0.15, 18, (1, 1, 1, 0.5 + 0.5 * math.sin(self.time * 3)),

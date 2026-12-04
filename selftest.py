@@ -146,10 +146,19 @@ def main():
     c.active = False
     look_at(glm.vec3(spot[0], 0, spot[1]), -0.2)
     frames(10)
-    shot("13_swamp_water")
-    game.rewards.add("map")
-    frames(2)
-    shot("14_map_reward_minimap")
+    shot("13_frozen_ice")
+    # the three seals (mere.py): stand at one, then break them all - the gate must open
+    m = game.mere
+    q = m.pos[m.names[0]]
+    stand(q.x - 3.5, q.z - 3.5)
+    look_at(q, -0.3)
+    frames(10)
+    shot("14_seal")
+    for n in list(m.names):
+        m.break_seal(n)
+        frames(3)
+    assert game.flames_taken == 3 and w.gate_unlocked, "breaking the three seals must open the gate"
+    print("  seals broken, gate open")
 
     # ---- chapter III: graveyard, cabin, Adam ----------------------------------
     game.load_level(3)

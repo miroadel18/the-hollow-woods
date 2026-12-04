@@ -230,6 +230,27 @@ def make_water(rng):
     return to_image(rgb)
 
 
+def make_ice(rng):
+    """Frozen water: pale blue-grey with cloudy frost, darker deep patches and white CRACKS
+    (random walks drawn with Pillow)."""
+    from PIL import ImageDraw
+    t = fbm(SIZE, 6, 6, rng)
+    frost = contrast(fbm(SIZE, 24, 4, rng), 1.6)
+    rgb = colorize(t * 0.7 + frost * 0.3, [(0, (58, 74, 86)), (0.55, (120, 140, 152)), (1, (196, 210, 218))])
+    img = to_image(rgb)
+    d = ImageDraw.Draw(img)
+    for _ in range(26):                                   # long cracks that fork
+        x, y = rng.uniform(0, SIZE, 2)
+        a = rng.uniform(0, 6.28)
+        for _seg in range(int(rng.integers(8, 22))):
+            a += rng.uniform(-0.6, 0.6)
+            nx, ny = x + np.cos(a) * rng.uniform(8, 26), y + np.sin(a) * rng.uniform(8, 26)
+            d.line([(x, y), (nx, ny)], fill=(225, 235, 240), width=int(rng.integers(1, 3)))
+            d.line([(x + 1, y + 1), (nx + 1, ny + 1)], fill=(40, 52, 62), width=1)
+            x, y = nx % SIZE, ny % SIZE
+    return img
+
+
 def make_gold(rng):
     t = fbm(SIZE, 16, 4, rng)
     return to_image(colorize(t, [(0, (150, 104, 30)), (0.6, (220, 170, 60)), (1, (255, 226, 130))]))
@@ -479,7 +500,7 @@ GENERATORS = {
     "smoke": make_smoke, "vignette": make_vignette, "white": make_white,
     "needles": make_needles, "bush": make_bush, "grass": make_grass, "sky_overcast": make_sky_overcast,
     "ground_grass": make_ground_grass, "mud": make_mud, "snow": make_snow, "bricks": make_bricks,
-    "old_wood": make_old_wood, "wool": make_wool,
+    "old_wood": make_old_wood, "wool": make_wool, "ice": make_ice,
 }
 NO_REPEAT = {"glow", "smoke", "vignette", "sky", "sky_overcast", "needles", "bush", "grass"}
 
