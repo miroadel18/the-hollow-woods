@@ -502,7 +502,8 @@ class Ride:
             get = lambda n: models.get("ghost_lady_" + n, game.tex["white"], keep_origin=True).parts[0][0]
             StoryGhost.LADY = {"body": get("body"), "arm": get("arm")}
         cart = models.get("rail_cart_game", game.tex["white"])
-        self.cart_scale = 2.55 / cart.size.z                              # 2.55 m long
+        self.cart_k = 1.25                                                 # bigger, to fit the tall wraith
+        self.cart_scale = 2.55 * self.cart_k / cart.size.z                # 3.2 m long
         self.cart_model = cart
         game.camera.yaw = tr.yaw(self.s) + math.pi                       # the first shot: from the front
         game.camera.pitch = -0.1
@@ -612,7 +613,7 @@ class Ride:
             g.camera.mouse(g.mouse_dx, g.mouse_dy)
         g.mouse_dx = g.mouse_dy = 0.0
         p.update(dt, 0, 0, False, yaw, g.camera.pitch, self.world)      # the wraith faces the way you ride
-        p.pos = glm.vec3(m * glm.vec4(0.0, 0.32, -0.25, 1))
+        p.pos = glm.vec3(glm.scale(m, glm.vec3(self.cart_k)) * glm.vec4(0.0, 0.32, -0.25, 1))
         self.world.deck_y = p.pos.y
         # camera SHOTS: the view turns by itself to show what matters (you can still look)
         for s0, s1, look_at, weight, mode in self.shots:
@@ -635,7 +636,7 @@ class Ride:
         self.bars += ((0.0 if self.crashed is not None and self.crashed > 1.5 else 1.0) - self.bars) * min(1.0, dt * 0.8)
 
         # ---- the torch on the cart -------------------------------------------
-        self.torch = glm.vec3(m * glm.vec4(-0.55, 2.25, 1.05, 1))
+        self.torch = glm.vec3(glm.scale(m, glm.vec3(self.cart_k)) * glm.vec4(-0.55, 2.25, 1.05, 1))
         n = int(dt * 70 * self.torch_power + rng.random())
         if n:
             g.particles.emit(self.torch, n, (0.06, 0.03, 0.06), vel * 0.75 + glm.vec3(0, 1.3, 0), (0.25, 0.4, 0.25),
@@ -745,6 +746,7 @@ class Ride:
         """The rusty mine cart (Sketchfab, reduced in Blender) and the torch on its pole."""
         m = self.trailer_matrix()
         cm = glm.scale(m, glm.vec3(self.cart_scale))
+        m = glm.scale(m, glm.vec3(self.cart_k))                           # the torch pole grows with the cart
         out = [Part(mesh, cm, "metal", (0.5, 0.4, 0.34)) for mesh, mat in self.cart_model.parts]   # rusty iron
         pole = glm.scale(T(-0.55, 0.6, 1.05, m), glm.vec3(0.05, 1.5, 0.05))
         out.append(Part("cyl", pole, "metal", (0.3, 0.28, 0.27)))

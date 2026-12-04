@@ -20,13 +20,13 @@ They are loaded from `assets/` by `models.py` (textures resized to 1024 x 1024).
 | Good Ol' Well | mikelkel2 | CC BY 4.0 | https://sketchfab.com/3d-models/good-ol-well-9eadcb31e4b445c8978e791fcce548fe |
 | oil lantern (the wraith's lantern) | minhnguyen2k | CC BY 4.0 | https://sketchfab.com/3d-models/oil-lantern-5982d309266d4654a01e01debe54d842 |
 | Ghostly Reaper (the Harvesters) | SkellyCooks | CC BY 4.0 | https://sketchfab.com/3d-models/ghostly-reaper-d5b4e79acd684d52a1f3303edf22039b |
-| Grim Reaper_01 (the skull in the wraith's hood) | andre.arq.89 | CC BY 4.0 | https://sketchfab.com/3d-models/grim-reaper-01-81212c239d7b427db79e47351355e84b |
+| Death Star Asuirila Shadow Wraith (the player's wraith) | patromes | CC BY 4.0 | https://sketchfab.com/3d-models/death-star-asuirila-shadow-wraith-622cf16de38f4bc3afbf5c83870f96df |
 
 Licences: CC BY 4.0 - https://creativecommons.org/licenses/by/4.0/ ,
 CC BY-NC 4.0 - https://creativecommons.org/licenses/by-nc/4.0/
 
 Made for this project in Blender with scripts (tools/blender/): the dragon, the castle's mountain,
-the wraith's robe, hood, sleeves and hands, the two ghosts (the white lady, the reaper).
+the two ghosts (the white lady, the reaper).
 
 Textures: Poly Haven (https://polyhaven.com), CC0 - forest ground, pine bark, rock face, medieval
 blocks, old planks, rusty metal, snow, mud (resources/textures_hd).

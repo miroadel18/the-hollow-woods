@@ -477,13 +477,6 @@ class Game:
             elif key == glfw.KEY_B:
                 self.beam_enabled = not self.beam_enabled
                 self.say("Volumetric beam " + ("ON" if self.beam_enabled else "OFF"))
-            elif key == glfw.KEY_K:                     # TRY another body for the wraith
-                st = self.player.STYLES
-                self.player.style = st[(st.index(self.player.style) + 1) % len(st)]
-                Player.style = self.player.style        # keep it for the next chapters
-                self.player._parts_key = None
-                self.say("Wraith body: " + {"classic": "the cloak and cape", "mantle": "the long mantle",
-                                             "shadow": "the ragged shadow"}[self.player.style], 2.5)
             elif key == glfw.KEY_T and getattr(self, "mere", None) is not None:
                 self.mere.repeat_riddle()           # "say it again" (later: hold T to TALK to the spirit)
             elif key == glfw.KEY_E:
@@ -932,7 +925,9 @@ class Game:
         pp = self.player.pos
         lights[fill:] = sorted(lights[fill:], key=lambda l: glm.length(l[0] - pp))
         lights = lights[:8]
-        blobs = getattr(self, "blobs", [])[:6]                   # the dragon's blob shadow (lighting.glsl)
+        # BLOB SHADOWS (lighting.glsl): the wraith's soft shadow on the ground, the dragon's
+        blobs = ([] if self.camera.first_person else self.player.ground_blobs()) + getattr(self, "blobs", [])
+        blobs = blobs[:6]
         sh.set_int("numBlobs", len(blobs))
         for i, (c, r) in enumerate(blobs):
             sh.set_vec4(f"blobs[{i}]", (c.x, c.y, c.z, r))
@@ -1467,7 +1462,7 @@ class Game:
         # 2) colour grading, vignette, film grain -> onto the screen
         look = dict(self.env["look"])
         self.fear = getattr(self, "fear", 0.0)
-        look["fear"] = min(1.0, self.fear) if self.state == "play" else 0.0
+        look["fear"] = 0.7 * min(1.0, self.fear) if self.state == "play" else 0.0
         self.post.end(fbw, fbh, self.time, look)
 
         # 3) minimap and HUD on top, at full resolution, not graded
@@ -1495,7 +1490,7 @@ class Game:
             if getattr(self, "danger", 0) > 0:
                 # the darkness closes in from the edges, pulsing with the heartbeat
                 beat = 0.75 + 0.25 * abs(math.sin(self.time * (3 + 5 * self.danger)))
-                h.fullscreen("vignette", (0.0, 0.01, 0.03, min(1.0, self.danger * 1.25) * beat))
+                h.fullscreen("vignette", (0.0, 0.01, 0.03, min(0.8, self.danger * 0.95) * beat))
             if getattr(self, "hit_flash", 0) > 0:                   # a Harvester struck: the dark slams in
                 h.fullscreen("vignette", (0.0, 0.0, 0.0, min(1.0, self.hit_flash * 1.3)))
                 h.rect(0, 0, W, H, (0.0, 0.0, 0.0, 0.55 * self.hit_flash))

@@ -167,89 +167,39 @@ class Character:
 
 
 class Wraith(Character):
-    """The player: a floating black cloak with a hood (no face), holding a lantern.
+    """The player: a tall ragged WRAITH (the Sketchfab "Shadow Wraith", feet cut off in
+    Blender) with an empty hood, carrying an old oil lantern.
 
     Hierarchy:
-        root (position, facing, hover bob)
-         └─ body (leans forward when moving)
-             ├─ cloak + shoulders
-             ├─ hood (no face)
-             ├─ 10 tatter strips, each a CHAIN of 3 pieces (they trail and flutter)
-             ├─ right sleeve ── forearm ── bony hand
-             └─ left sleeve ── forearm ── hand ── LANTERN (hangs straight down, swings)
+        root (position, facing)
+         └─ body (leans into the movement)
+             └─ figure (HOVERS: a slow rise and fall, drifts from side to side)
+                 ├─ the ragged robe (one model; its cloth RIPPLES in the vertex shader,
+                 │   more when moving, streaming out behind when running or riding)
+                 ├─ darkness inside the hood (no face)
+                 └─ hand ── LANTERN (hangs straight down, swings like a pendulum)
     """
-    CLOAK = (0.07, 0.065, 0.07)        # black cloak
-    CAPE = (0.15, 0.14, 0.16)          # the cape: a little lighter, so its folds catch the light
-
-    MESHES = None
+    MODEL = "wraith_shadow"
+    SCALE = 1.3                          # the model is 2.05 m tall -> about 2.7 m
+    LIFT = 0.0                           # the hem's lowest rags just clear the ground
+    VOID = (0.0, 1.82, 0.07, 0.11, 0.14, 0.08)   # the dark inside the hood (model space)
+    HAND = (0.36, 0.7, 0.02)             # the hand the lantern hangs from (model space)
+    TINT = (0.42, 0.42, 0.46)
 
     @classmethod
     def load_meshes(cls, white_texture):
         import models
-        cls.MESHES = {n: models.get("wraith_" + n, white_texture, keep_origin=True).parts[0][0]
-                      for n in ("robe", "hood", "sleeve_upper", "sleeve_lower", "hand")}
-        # Sketchfab models prepared in Blender (tools/blender/prep_model.py, credits in CREDITS.md):
-        #   the old oil lantern, origin = the top of its carrying handle (it hangs from there)
-        #   the skull inside the hood (from "Grim Reaper_01"), origin = its centre
+        # Sketchfab models prepared in Blender (tools/blender/prep_model.py, credits in CREDITS.md)
         cls.LANTERN = [(mesh, mat.albedo) for mesh, mat in models.get("lantern_game", white_texture, keep_origin=True).parts]
-        # two other BODIES to try (K switches): whole statues of a hooded figure, faceless
-        cls.BODIES = {}
-        for name in ("wraith_mantle", "wraith_shadow"):
-            cls.BODIES[name] = [(mesh, mat.albedo) for mesh, mat in models.get(name, white_texture, keep_origin=True).parts]
-
-    # body style: "classic" (our Blender pieces + the cloth cape), "mantle" (the long black
-    # mantle from Grim Reaper_01), "shadow" (the ragged Shadow Wraith).  For the two
-    # imported statues: where to shift the model so the hood is over the root, where the
-    # darkness in the hood goes, and the hand the lantern hangs from (model space, metres).
-    STYLES = ["classic", "mantle", "shadow"]
-    STATUE = {
-        "mantle": dict(model="wraith_mantle", shift=(0.04, -0.12, -0.85), void=(-0.04, 2.0, 0.95, 0.13, 0.17, 0.1),
-                       hand=(-0.5, 1.53, 1.41), tint=(0.5, 0.48, 0.5)),
-        "shadow": dict(model="wraith_shadow", shift=(0.0, 0.25, 0.0), void=(0.0, 1.82, 0.07, 0.11, 0.14, 0.08),
-                       hand=(0.36, 0.7, 0.02), tint=(0.42, 0.42, 0.46), scale=1.3, flow=(0.05, 1.55)),
-    }
-    style = "shadow"
-
-    # where the cape hangs from: an arc across the back of the shoulders (body space)
-    CAPE_ARC = [(math.sin(a) * 0.31, 1.5, -math.cos(a) * 0.23) for a in np.linspace(-1.75, 1.75, 26)]
+        cls.BODY = [(mesh, mat.albedo) for mesh, mat in models.get(cls.MODEL, white_texture, keep_origin=True).parts]
 
     def __init__(self, pos):
         super().__init__(pos)
         self.swing = 0.0                # lantern pendulum angle
         self.swing_vel = 0.0
         self.lantern_pos = glm.vec3(pos)
-        arc = np.array(self.CAPE_ARC)
-        width = float(np.linalg.norm(np.diff(arc, axis=0), axis=1).sum())
-        self.cape = Cloth(cols=26, rows=24, length=2.1, width_top=width, flare=2.6,
-                          rng=np.random.default_rng(3), tatter=0.12)     # only the hem is feathered
-        self.world = None               # set by the game: the cape needs the ground height
-        self._cape_time = None
-
-    @staticmethod
-    def _body_ellipse(y):
-        """Radii of the cloak cone at height y (body space), a bit larger so the cape rests ON it."""
-        t = np.clip((y - 0.22) / 1.3, 0.0, 1.0)
-        r = 0.42 + (0.21 - 0.42) * t + 0.06
-        r = np.where(y > 1.62, 0.0, r)                     # above the shoulders: nothing to collide with
-        return r, r * 0.82 + 0.02
-
-    def update_cape(self, body):
-        """Move the cape's top row with the shoulders and simulate the rest."""
-        if self.world is None:
-            return
-        now = self.time
-        dt = 0.0 if self._cape_time is None else min(now - self._cape_time, 0.05)
-        self._cape_time = now
-        bm = np.array(body, dtype=np.float64)               # numpy view: rows of the matrix
-        anchors = np.array([[*p, 1.0] for p in self.CAPE_ARC]) @ bm.T
-        if dt <= 0 and self.cape.pos is not None:
-            return
-        gust = math.sin(now * 0.7) * 0.6 + math.sin(now * 1.9) * 0.3
-        wind = (0.35 + 0.35 * gust, 0.0, 0.15 + 0.2 * gust)
-        air = getattr(self, "air", (0.0, 0.0, 0.0))                 # riding: the air rushing past
-        wind = (wind[0] + air[0], wind[1] + air[1], wind[2] + air[2])
-        self.cape.step(max(dt, 1e-3), anchors[:, :3], wind, np.linalg.inv(bm), bm,
-                       self._body_ellipse, getattr(self.world, "surface", self.world.height))
+        self.world = None
+        self.air = (0.0, 0.0, 0.0)      # riding: the air rushing past (ride.py)
 
     def parts(self):
         """Cached: built once per frame (it is asked for by the shadow pass AND the main pass)."""
@@ -263,55 +213,40 @@ class Wraith(Character):
     def _build_parts(self):
         out = []
         t, mv, run = self.time, self.moving, self.running
-        cloak = self.CLOAK
-        dark = tuple(c * 0.6 for c in cloak)
-        hover = -0.17 + math.sin(t * 1.8) * 0.03                       # the cloak's hem brushes the ground
-        root = R(T(IDENTITY, self.pos.x, self.pos.y + hover, self.pos.z), self.yaw, Y)
-        body = R(root, 0.1 * mv + 0.14 * run, X)                         # lean into the movement
-
-        if self.style != "classic":
-            return self._build_statue(out, root, body, t)
-        W = self.MESHES                                                  # Blender-made pieces (tools/blender/wraith.py)
-        bone = (0.2, 0.19, 0.18)
-        # the robe (pleated, torn hem) + shoulders
-        out.append(Part(W["robe"], body, "wool", cloak))
-        out.append(Part("sphere", S(T(body, 0, 1.5, 0), 0.52, 0.22, 0.34), "wool", cloak))
-
-        # the hood: a shell with a deep opening; inside only darkness
-        head = R(T(body, 0, 1.74, 0.02), -0.12 * self.aim_pitch + math.sin(t * 0.7) * 0.04, X)
-        out.append(Part(W["hood"], head, "wool", cloak))
-        out.append(Part("sphere", S(T(head, 0, 0.03, -0.02), 0.26, 0.32, 0.3), "white", (0, 0, 0)))
-        # no face at all: only darkness inside the hood
-
-        # the long CAPE: a simulated cloth (cloth.py) hanging from the shoulders
-        self.update_cape(body)
-        if self.cape.pos is not None:
-            out.append(Part(self.cape.upload(), IDENTITY, "wool", self.CAPE))
-
-        # right arm hangs, sways: upper sleeve -> wide bell sleeve -> bony hand
-        sh = R(R(T(body, -0.25, 1.45, 0), 0.15 + math.sin(t * 1.3) * 0.08 - 0.2 * mv, X), -0.12, Z)
-        out.append(Part(W["sleeve_upper"], sh, "wool", cloak))
-        el = R(T(sh, 0, -0.3, 0), -0.35, X)
-        out.append(Part(W["sleeve_lower"], el, "wool", cloak))
-        out.append(Part(W["hand"], R(T(el, 0, -0.3, 0.0), 0.2, X), "stone", bone))
-
-        # left arm holds the lantern out in front
-        sh = R(R(T(body, 0.25, 1.45, 0), -0.35, X), 0.55, Z)       # arm held out to the side
-        out.append(Part(W["sleeve_upper"], sh, "wool", cloak))
-        el = R(R(T(sh, 0, -0.3, 0), -0.6, X), -0.25, Z)
-        out.append(Part(W["sleeve_lower"], el, "wool", cloak))
-        hand = T(el, 0, -0.33, 0)
-        out.append(Part(W["hand"], R(T(el, 0, -0.27, 0), 0.5, X), "stone", bone))   # gripping the lantern's ring
-
-        # the lantern hangs STRAIGHT DOWN from the hand (gravity), whatever the arm does
-        self._lantern(out, glm.vec3(hand * glm.vec4(0, 0, 0, 1)), t)
+        root = R(T(IDENTITY, self.pos.x, self.pos.y, self.pos.z), self.yaw, Y)
+        body = R(root, 0.06 * mv + 0.1 * run, X)                         # lean into the movement
+        bob = 0.05 + math.sin(t * 1.6) * 0.05                            # it HOVERS: a slow rise and fall
+        k = self.SCALE
+        m = S(T(body, 0.0, self.LIFT + bob, 0.0), k, k, k)
+        m = R(m, math.sin(t * 0.9) * 0.03, Z)                           # and drifts a little from side to side
+        self.figure = m
+        # CLOTH WAVES (scene.vs): ripples everywhere below the shoulders; the hem is pulled
+        # back (and up) by the speed - much more when running, and by the wind when riding
+        wind = min(1.0, math.hypot(*self.air) * 0.08)
+        drag = max(0.5 * mv + 0.8 * run, wind)
+        trail = (0.0, 0.04 * mv + 0.1 * run + 0.1 * wind, -(0.18 * mv + 0.3 * run + 0.4 * wind))
+        flow = (0.05 * (1.0 + 0.5 * mv + 1.1 * run + 1.0 * wind), 1.55, trail)
+        for mesh, tex in self.BODY:
+            out.append(Part(mesh, m, tex, self.TINT, flow=flow))
+        vx, vy, vz, sx, sy, sz = self.VOID
+        out.append(Part("sphere", S(T(m, vx, vy, vz), sx, sy, sz), "white", (0, 0, 0)))
+        self._lantern(out, glm.vec3(m * glm.vec4(*self.HAND, 1)), t)
+        self.drag = drag
         return out
+
+    def ground_blobs(self):
+        """Two spheres inside the body for the soft BLOB SHADOW on the ground under it
+        (lighting.glsl): the higher it floats, the softer and wider the shadow looks."""
+        m = getattr(self, "figure", None)
+        if m is None:
+            return []
+        return [(glm.vec3(m * glm.vec4(0, 0.7, 0, 1)), 0.6), (glm.vec3(m * glm.vec4(0, 1.3, 0, 1)), 0.45)]
 
     def _lantern(self, out, hp, t):
         """The old oil lantern hanging from point hp, swinging like a pendulum."""
         lan = R(R(T(IDENTITY, *hp), self.yaw, Y), self.swing, X)
         lan = R(lan, math.sin(t * 2.1) * 0.05, Z)
-        lan = T(lan, 0, 0.02, 0)                             # the handle's top sits in the bony fingers
+        lan = T(lan, 0, 0.02, 0)                             # the handle's top sits in the fingers
         for mesh, tex in self.LANTERN:                       # the old oil lantern (Sketchfab model)
             out.append(Part(mesh, lan, tex, (0.75, 0.68, 0.6)))
         # the flame inside the glass: bright enough to BLOOM (glow) in post-processing,
@@ -325,29 +260,8 @@ class Wraith(Character):
         self.lantern_pos = glm.vec3(box * glm.vec4(0, 0, 0, 1))
         self.torch_tip = self.lantern_pos
 
-    def _build_statue(self, out, root, body, t):
-        """One of the imported bodies: the whole figure is ONE model (it floats, bobs and
-        leans with the hierarchy above), an empty black hood, the lantern in its hand."""
-        st = self.STATUE[self.style]
-        k = st.get("scale", 1.0)
-        bob = math.sin(t * 1.6) * 0.07                                   # it HOVERS: a slow rise and fall
-        m = S(T(body, st["shift"][0], st["shift"][1] + bob, st["shift"][2]), k, k, k)
-        m = R(m, math.sin(t * 0.9) * 0.03, Z)                           # and drifts a little from side to side
-        flow = None
-        if "flow" in st:
-            ripple, top = st["flow"]
-            trail = (0.0, 0.12 * self.moving + 0.1 * self.running, -(0.35 * self.moving + 0.3 * self.running))
-            flow = (ripple * (1.0 + 0.6 * self.moving), top, trail)
-        for mesh, tex in self.BODIES[st["model"]]:
-            out.append(Part(mesh, m, tex, st["tint"], flow=flow))
-        vx, vy, vz, sx, sy, sz = st["void"]
-        out.append(Part("sphere", S(T(m, vx, vy, vz), sx, sy, sz), "white", (0, 0, 0)))
-        self.cape.pos = None                                 # (no cloth cape on these)
-        self._lantern(out, glm.vec3(m * glm.vec4(*st["hand"], 1)), t)
-        return out
-
     def head_position(self):
-        return self.pos + glm.vec3(0, 2.05, 0)
+        return self.pos + glm.vec3(0, 2.5, 0)
 
 
 class Player(Wraith):
