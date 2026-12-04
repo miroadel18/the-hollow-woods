@@ -32,6 +32,7 @@ from camera import ThirdPersonCamera
 from characters import Character, Creature, Dragon, Part, Player, Wraith
 from glutils import Shader, create_window
 from hud import HUD
+from icons import MapIcons
 from levels import ENDING, INTRO, LEVELS, TITLE
 from particles import ParticleSystem
 from postfx import PostFX
@@ -80,6 +81,7 @@ class Game:
         self.sky = Shader("sky.vs", "sky.fs")
         self.pshader = Shader("particle.vs", "particle.fs")
         self.hud = HUD(self.tex)
+        self.map_icons = MapIcons()
         self.meshes = {
             "box": M.Mesh(M.box()),
             "sphere": M.Mesh(M.sphere(0.5, 16, 12)),
@@ -1297,6 +1299,36 @@ class Game:
         sh.set_int("unlit", 0)
         return x0, y0, size
 
+    def map_landmarks(self):
+        """(icon name, world position) of every landmark shown on the minimap."""
+        w = self.world
+        out = [(name, pos) for name, pos in getattr(w, "corner_spots", {}).items()]
+        for name, (pos, _) in getattr(w, "landmark_spots", {}).items():
+            if name in ("shrine", "arch"):
+                out.append((name, pos))
+        if getattr(w, "gate", None) is not None and self.ride is None:
+            out.append(("gate", w.gate))
+        return out
+
+    def draw_map_icons(self, h, x0, y0, size, sc):
+        """Landmark SYMBOLS over the minimap.  The map turns with the camera, so each
+        landmark's offset from the player is projected on the camera's right and
+        forward directions (a 2D rotation) and scaled from metres to pixels."""
+        if self.state != "play" or self.ride is not None:
+            return
+        p, yaw, R = self.player.pos, self.camera.yaw, 32.0
+        fwd = (math.sin(yaw), math.cos(yaw))
+        right = (-math.cos(yaw), math.sin(yaw))
+        cx, cy = x0 + size / 2, y0 + size / 2
+        icon = 15 * sc
+        for name, pos in self.map_landmarks():
+            ox, oz = pos.x - p.x, pos.z - p.z
+            u = (ox * right[0] + oz * right[1]) / R             # -1..1 across the map
+            v = (ox * fwd[0] + oz * fwd[1]) / R                 # -1..1 up the map
+            if abs(u) > 0.88 or abs(v) > 0.88:
+                continue                                        # off the map
+            self.map_icons.draw(h, name, cx + u * size / 2, cy + v * size / 2, icon)
+
     def render(self):
         fbw, fbh = glfw.get_framebuffer_size(self.window)
         ww, _ = glfw.get_window_size(self.window)
@@ -1403,6 +1435,7 @@ class Game:
                 h.frame(x0, y0, size, size, (0.75, 0.7, 0.6, 0.8), max(1, int(2 * sc)))
                 h.text("MAP", x0 + size / 2, y0 - 22 * sc, 12,
                        (0.8, 0.8, 0.8, 0.7), anchor="center")
+                self.draw_map_icons(h, x0, y0, size, sc)
             # prompts + messages
             if s == "play" and self.nearby_note() is not None:
                 h.text("Press  E  to read", W / 2, H * 0.28, 20, (1, 0.95, 0.8, 0.95), anchor="center")
