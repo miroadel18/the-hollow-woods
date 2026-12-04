@@ -186,6 +186,11 @@ class Wraith(Character):
         import models
         cls.MESHES = {n: models.get("wraith_" + n, white_texture, keep_origin=True).parts[0][0]
                       for n in ("robe", "hood", "sleeve_upper", "sleeve_lower", "hand")}
+        # Sketchfab models prepared in Blender (tools/blender/prep_model.py, credits in CREDITS.md):
+        #   the old oil lantern, origin = the top of its carrying handle (it hangs from there)
+        #   the skull inside the hood (from "Grim Reaper_01"), origin = its centre
+        cls.LANTERN = [(mesh, mat.albedo) for mesh, mat in models.get("lantern_game", white_texture, keep_origin=True).parts]
+        cls.SKULL = [(mesh, mat.albedo) for mesh, mat in models.get("wraith_skull", white_texture, keep_origin=True).parts]
 
     # where the cape hangs from: an arc across the back of the shoulders (body space)
     CAPE_ARC = [(math.sin(a) * 0.31, 1.5, -math.cos(a) * 0.23) for a in np.linspace(-1.75, 1.75, 26)]
@@ -255,11 +260,16 @@ class Wraith(Character):
         # the hood: a shell with a deep opening; inside only darkness and two faint eyes
         head = R(T(body, 0, 1.74, 0.02), -0.12 * self.aim_pitch + math.sin(t * 0.7) * 0.04, X)
         out.append(Part(W["hood"], head, "wool", cloak))
-        out.append(Part("sphere", S(T(head, 0, 0.03, -0.02), 0.26, 0.32, 0.3), "white", (0, 0, 0)))
+        out.append(Part("sphere", S(T(head, 0, 0.03, -0.06), 0.24, 0.3, 0.26), "white", (0, 0, 0)))
+        # a SKULL deep in the hood: dim bone, only the lantern catches it
+        skull = R(T(head, 0, 0.01, 0.03), 0.62, Y)          # (the model looks a little to the side)
+        skull = R(skull, 0.12, X)                            # chin slightly down
+        for mesh, tex in self.SKULL:
+            out.append(Part(mesh, skull, tex, (0.42, 0.4, 0.37)))
         glow = 0.5 + 0.15 * math.sin(t * 1.3)
-        for sx in (-0.045, 0.045):
-            out.append(Part("sphere", S(T(head, sx, 0.035, 0.13), 0.026, 0.016, 0.012), "white", (0, 0, 0),
-                            (0.55 * glow, 0.7 * glow, 1.0 * glow)))
+        for sx in (-0.032, 0.036):                           # cold sparks in the eye sockets
+            out.append(Part("sphere", S(T(skull, sx, 0.03, 0.055), 0.014, 0.01, 0.006), "white", (0, 0, 0),
+                            (0.9 * glow, 1.2 * glow, 1.8 * glow)))
 
         # the long CAPE: a simulated cloth (cloth.py) hanging from the shoulders
         self.update_cape(body)
@@ -285,17 +295,18 @@ class Wraith(Character):
         hp = glm.vec3(hand * glm.vec4(0, 0, 0, 1))
         lan = R(R(T(IDENTITY, *hp), self.yaw, Y), self.swing, X)
         lan = R(lan, math.sin(t * 2.1) * 0.05, Z)
-        out.append(Part("cyl", S(T(lan, 0, -0.14, 0), 0.015, 0.14, 0.015), "metal", (0.3, 0.3, 0.32)))
-        box = T(lan, 0, -0.3, 0)
-        out.append(Part("cone", S(T(box, 0, 0.08, 0), 0.2, 0.08, 0.2), "metal", (0.25, 0.25, 0.27)))
-        out.append(Part("box", S(T(box, 0, -0.1, 0), 0.17, 0.03, 0.17), "metal", (0.25, 0.25, 0.27)))
-        for sx, sz in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
-            out.append(Part("box", S(T(box, sx * 0.075, -0.01, sz * 0.075), 0.018, 0.18, 0.018),
-                            "metal", (0.25, 0.25, 0.27)))
-        # warm glass: bright enough to BLOOM (glow) in post-processing
-        flame = (2.6, 1.55, 0.6) if self.light_on else (0.04, 0.04, 0.04)
-        out.append(Part("box", S(T(box, 0, -0.01, 0), 0.13, 0.15, 0.13), "white", (0.05, 0.05, 0.05), flame))
-        self.lantern_pos = glm.vec3(box * glm.vec4(0, -0.01, 0, 1))
+        lan = T(lan, 0, 0.02, 0)                             # the handle's top sits in the bony fingers
+        for mesh, tex in self.LANTERN:                       # the old oil lantern (Sketchfab model)
+            out.append(Part(mesh, lan, tex, (0.75, 0.68, 0.6)))
+        # the flame inside the glass: bright enough to BLOOM (glow) in post-processing,
+        # with a soft flicker; a dim warm glass around it
+        box = T(lan, 0, -0.29, 0)
+        flick = 1.0 + 0.08 * math.sin(t * 13.0) + 0.05 * math.sin(t * 29.0)
+        flame = (2.8 * flick, 1.6 * flick, 0.6 * flick) if self.light_on else (0.0, 0.0, 0.0)
+        out.append(Part("sphere", S(T(box, 0, -0.005, 0), 0.016, 0.034, 0.016), "white", (0.05, 0.05, 0.05), flame))
+        glass = (0.5 * flick, 0.27 * flick, 0.08 * flick) if self.light_on else (0.01, 0.01, 0.01)
+        out.append(Part("sphere", S(box, 0.042, 0.048, 0.042), "white", (0.08, 0.07, 0.06), glass, alpha=0.45))
+        self.lantern_pos = glm.vec3(box * glm.vec4(0, 0, 0, 1))
         self.torch_tip = self.lantern_pos
         return out
 
@@ -516,38 +527,32 @@ class Creature:
         import models
         cls.MESHES = {n: models.get("ghost_reaper_" + n, white_texture, keep_origin=True).parts[0][0]
                       for n in ("body", "void", "arm", "hand")}
+        # THE HARVESTER: the Sketchfab "Ghostly Reaper" (prepared in Blender with
+        # tools/blender/prep_model.py: 20k triangles, 3 m tall, origin at its feet)
+        cls.HARVESTER = [(mesh, mat.albedo) for mesh, mat in models.get("harvester_game", white_texture, keep_origin=True).parts]
 
     def _build_parts(self):
-        """The REAPER (tools/blender/ghosts.py): a tall hooded robe falling into long torn
-        strands, an empty black hood, long pale bony hands.  Hierarchy: root (floats, bobs,
-        sways) -> body -> shoulder joints -> arm + hand.  One arm reaches for you while it
-        hunts; in your light it raises both arms to shield the empty hood."""
-        G = self.MESHES
+        """A HARVESTER: the lord's soul collector, a tall hunched reaper with a scythe
+        (Sketchfab model).  Hierarchy: root (floats, bobs, sways, turns to you) -> body
+        (leans in while it hunts, rears back in your light) -> two ember eyes in the hood.
+        In the light it SHUDDERS (a fast jitter) - it hates the lantern."""
         out = []
-        robe, bone = (0.07, 0.065, 0.08), (0.62, 0.6, 0.64)
+        robe = (0.2, 0.19, 0.23)
         jitter = self.lit * 0.05                                     # shudders in the light
         j = lambda k: math.sin(self.time * 47 + k) * jitter
         alpha = 0.92 * self.fade
         t = self.time
         hunting = 0.0 if self.lit > 0.5 else 1.0
-        hover = 0.3 + 0.14 * math.sin(t * 1.2)
+        hover = 0.25 + 0.14 * math.sin(t * 1.2)
         root = R(T(IDENTITY, self.pos.x + j(1), self.pos.y + hover, self.pos.z + j(2)), self.yaw, Y)
-        body = S(R(R(root, 0.12 * hunting + 0.04 * math.sin(t * 0.8), X), 0.04 * math.sin(t * 0.6), Z), 1.35, 1.35, 1.35)
-        out.append(Part(G["body"], body, "wool", robe, alpha=alpha))
-        out.append(Part(G["void"], body, "white", (0, 0, 0), alpha=self.fade))
-        glint = 0.6 * hunting * self.fade * (0.6 + 0.4 * math.sin(t * 2.3))
-        for sx in (-0.05, 0.05):                                     # two faint sparks deep in the hood
-            out.append(Part("sphere", S(T(body, sx, 2.27, 0.1), 0.018, 0.012, 0.01), "white", (0, 0, 0),
-                            (glint * 1.4, glint * 0.25, glint * 0.15), alpha=self.fade))
-        for side in (1, -1):
-            reach = (1.35 if side == 1 else 0.3) * hunting + 0.12 * math.sin(t * 1.1 + side)
-            shield = 1.0 - hunting
-            sh = R(T(body, 0.34 * side, 2.0, 0.02), -reach - 2.1 * shield, X)
-            sh = R(sh, (0.12 + 0.45 * shield) * side, Z)
-            if side == -1:
-                sh = S(sh, -1, 1, 1)                                 # the right arm is the left one mirrored
-            out.append(Part(G["arm"], sh, "wool", robe, alpha=alpha))
-            out.append(Part(G["hand"], sh, "stone", bone, emission=(0.05, 0.05, 0.07), alpha=alpha))
+        lean = 0.1 * hunting - 0.18 * (1.0 - hunting) + 0.04 * math.sin(t * 0.8)
+        body = S(R(R(root, lean, X), 0.04 * math.sin(t * 0.6), Z), 1.15, 1.15, 1.15)
+        for mesh, tex in self.HARVESTER:
+            out.append(Part(mesh, body, tex, robe, alpha=alpha))
+        glint = (0.5 + 0.5 * hunting) * self.fade * (0.75 + 0.25 * math.sin(t * 2.3))
+        for sx in (-0.05, 0.05):                                     # two ember eyes deep in the hood
+            out.append(Part("sphere", S(T(body, 0.2 + sx, 2.52, 0.62), 0.03, 0.018, 0.012), "white", (0, 0, 0),
+                            (glint * 3.0, glint * 0.55, glint * 0.25), alpha=self.fade))
         return out
 
     def _update_robe(self, body):

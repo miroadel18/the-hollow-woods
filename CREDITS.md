@@ -18,6 +18,9 @@ They are loaded from `assets/` by `models.py` (textures resized to 1024 x 1024).
 | Wooden Lamp Post | Sketchfab (see assets/lamp post/license.txt) | CC BY-NC 4.0 | https://sketchfab.com/3d-models/wooden-lamp-post-medieval-fantasy-lantern-7272ba80886d4d9d897d783c708adb2d |
 | Ghost Daughter | Sketchfab (see assets/ghost daughter/license.txt) | CC BY-NC 4.0 | https://sketchfab.com/3d-models/ghost-daughter-89850ac12e0f468582d4d0dcebd4efbc |
 | Good Ol' Well | mikelkel2 | CC BY 4.0 | https://sketchfab.com/3d-models/good-ol-well-9eadcb31e4b445c8978e791fcce548fe |
+| oil lantern (the wraith's lantern) | minhnguyen2k | CC BY 4.0 | https://sketchfab.com/3d-models/oil-lantern-5982d309266d4654a01e01debe54d842 |
+| Ghostly Reaper (the Harvesters) | SkellyCooks | CC BY 4.0 | https://sketchfab.com/3d-models/ghostly-reaper-d5b4e79acd684d52a1f3303edf22039b |
+| Grim Reaper_01 (the skull in the wraith's hood) | andre.arq.89 | CC BY 4.0 | https://sketchfab.com/3d-models/grim-reaper-01-81212c239d7b427db79e47351355e84b |
 
 Licences: CC BY 4.0 - https://creativecommons.org/licenses/by/4.0/ ,
 CC BY-NC 4.0 - https://creativecommons.org/licenses/by-nc/4.0/

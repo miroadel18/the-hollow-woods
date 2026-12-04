@@ -25,3 +25,16 @@ resources/sounds/*.mp3
 resources/sounds/tree_creak_0.ogg
 assets/fantastic_castle/
 assets/cliff rock/
+# raw downloads prepared with tools/blender/prep_model.py (the game uses the _game folders)
+assets/oil_lantern/
+assets/ghostly_reaper/
+assets/grim_reaper_01/
+assets/wraith/
+# downloaded for Chapter III, not used yet
+assets/dungeon_gateway/
+assets/castle_dungeon/
+assets/medieval_underground_dungeon_-_modular_asset_kit/
+assets/candles_asset_pack/
+assets/demon_king_throne__dark_fantasy_gothic_chair/
+assets/stone_altar/
+assets/a_model_of_queen_jadwigas_sarcophagus/
