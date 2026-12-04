@@ -47,12 +47,14 @@ def angle_lerp(a, b, t):
 
 class Part:
     """One thing to draw: which mesh, where, and how it looks."""
-    __slots__ = ("mesh", "matrix", "texture", "tint", "emission", "alpha", "fog_scale")
+    __slots__ = ("mesh", "matrix", "texture", "tint", "emission", "alpha", "fog_scale", "flow")
 
-    def __init__(self, mesh, matrix, texture, tint=(1, 1, 1), emission=(0, 0, 0), alpha=1.0, fog_scale=1.0):
+    def __init__(self, mesh, matrix, texture, tint=(1, 1, 1), emission=(0, 0, 0), alpha=1.0, fog_scale=1.0,
+                 flow=None):
         self.mesh, self.matrix, self.texture = mesh, matrix, texture
         self.tint, self.emission, self.alpha = tint, emission, alpha
         self.fog_scale = fog_scale
+        self.flow = flow                # (ripple, top height, trail vec3): cloth waves in the shader
 
 
 # ======================================================================
@@ -203,10 +205,10 @@ class Wraith(Character):
     STATUE = {
         "mantle": dict(model="wraith_mantle", shift=(0.04, -0.12, -0.85), void=(-0.04, 2.0, 0.95, 0.13, 0.17, 0.1),
                        hand=(-0.5, 1.53, 1.41), tint=(0.5, 0.48, 0.5)),
-        "shadow": dict(model="wraith_shadow", shift=(0.0, -0.05, 0.0), void=(0.0, 1.82, 0.07, 0.11, 0.14, 0.08),
-                       hand=(0.36, 0.66, 0.02), tint=(0.45, 0.45, 0.5)),
+        "shadow": dict(model="wraith_shadow", shift=(0.0, 0.25, 0.0), void=(0.0, 1.82, 0.07, 0.11, 0.14, 0.08),
+                       hand=(0.36, 0.7, 0.02), tint=(0.42, 0.42, 0.46), scale=1.3, flow=(0.05, 1.55)),
     }
-    style = "classic"
+    style = "shadow"
 
     # where the cape hangs from: an arc across the back of the shoulders (body space)
     CAPE_ARC = [(math.sin(a) * 0.31, 1.5, -math.cos(a) * 0.23) for a in np.linspace(-1.75, 1.75, 26)]
@@ -327,9 +329,17 @@ class Wraith(Character):
         """One of the imported bodies: the whole figure is ONE model (it floats, bobs and
         leans with the hierarchy above), an empty black hood, the lantern in its hand."""
         st = self.STATUE[self.style]
-        m = T(body, *st["shift"])
+        k = st.get("scale", 1.0)
+        bob = math.sin(t * 1.6) * 0.07                                   # it HOVERS: a slow rise and fall
+        m = S(T(body, st["shift"][0], st["shift"][1] + bob, st["shift"][2]), k, k, k)
+        m = R(m, math.sin(t * 0.9) * 0.03, Z)                           # and drifts a little from side to side
+        flow = None
+        if "flow" in st:
+            ripple, top = st["flow"]
+            trail = (0.0, 0.12 * self.moving + 0.1 * self.running, -(0.35 * self.moving + 0.3 * self.running))
+            flow = (ripple * (1.0 + 0.6 * self.moving), top, trail)
         for mesh, tex in self.BODIES[st["model"]]:
-            out.append(Part(mesh, m, tex, st["tint"]))
+            out.append(Part(mesh, m, tex, st["tint"], flow=flow))
         vx, vy, vz, sx, sy, sz = st["void"]
         out.append(Part("sphere", S(T(m, vx, vy, vz), sx, sy, sz), "white", (0, 0, 0)))
         self.cape.pos = None                                 # (no cloth cape on these)
@@ -452,7 +462,9 @@ class Creature:
 
         # it does not WALK to you.  It is somewhere else, then suddenly it is THERE:
         #   hidden -> appear (fades in fast) -> still (stares) -> lunge (a sudden dash) -> still ...
-        if mode == "hidden":
+        if getattr(self, "chaser", False):
+            mode = self._chaser(dt, mode, player, world, rng, lit, dist, to_player)
+        elif mode == "hidden":
             self.fade = max(0.0, self.fade - dt * 4)
             if self.timer <= 0 and self.appear_near(player, world, rng):
                 mode, self.timer = "appear", 0.35
@@ -492,6 +504,50 @@ class Creature:
                 self.respawning = float(rng.uniform(5, 9))
         else:
             self.burn = max(0.0, self.burn - dt * 0.5)
+
+    CHASE_SPEED = 7.4            # faster than walking (5.2), slower than running (9.0): RUN
+
+    def _chaser(self, dt, mode, player, world, rng, lit, dist, to_player):
+        """A CHASER: it appears FAR away where you can see it, stares... then flies straight
+        at you.  Your light only slows it.  It gives up when you are far or after a while."""
+        if mode == "hidden":
+            self.fade = max(0.0, self.fade - dt * 3)
+            if self.timer <= 0 and self.appear_far(player, world, rng):
+                mode, self.timer = "appear", 1.0
+                self.just_appeared = True
+        elif mode == "appear":                                       # fades in slowly... watching you
+            self.fade = min(1.0, self.fade + dt / 1.0)
+            if self.timer <= 0:
+                mode, self.timer = "chase", 14.0
+        elif mode == "chase":
+            self.fade = min(1.0, self.fade + dt * 2)
+            if self.timer <= 0 or dist > 40:                         # lost you: gone, comes back later
+                mode, self.timer = "hidden", float(rng.uniform(8, 16))
+            elif dist > 0.01:
+                speed = self.CHASE_SPEED * (0.45 if lit else 1.0)
+                step = glm.normalize(to_player) * speed * dt
+                new = world.collide(self.pos + step, 0.45)
+                self.pos = glm.vec3(new.x, world.walk_height(new.x, new.z), new.z)
+        else:
+            mode, self.timer = "hidden", float(rng.uniform(4, 9))
+        return mode
+
+    def appear_far(self, player, world, rng):
+        """Choose a spot 22-32 m away, mostly IN FRONT or beside you - so you see it come."""
+        for _ in range(80):
+            a = player.yaw + rng.uniform(-1.4, 1.4)
+            d = rng.uniform(22, 32)
+            x, z = player.pos.x + math.sin(a) * d, player.pos.z + math.cos(a) * d
+            lim = world.L - 3
+            if not (abs(x) < lim and -lim < z < world.gate.z - 4):
+                continue
+            q = world.collide(glm.vec3(x, 0, z), 0.6)
+            if abs(q.x - x) + abs(q.z - z) > 0.01:
+                continue
+            self.pos = glm.vec3(x, world.walk_height(x, z), z)
+            self.yaw = math.atan2(player.pos.x - x, player.pos.z - z)
+            return True
+        return False
 
     def appear_near(self, player, world, rng):
         """Choose a spot 7-13 m from the player - most often BEHIND or beside it."""
@@ -563,18 +619,20 @@ class Creature:
         (leans in while it hunts, rears back in your light) -> two ember eyes in the hood.
         In the light it SHUDDERS (a fast jitter) - it hates the lantern."""
         out = []
-        robe = (0.2, 0.19, 0.23)
+        robe = (0.05, 0.05, 0.06)                                    # DARK: a shadow you can see through
         jitter = self.lit * 0.05                                     # shudders in the light
         j = lambda k: math.sin(self.time * 47 + k) * jitter
-        alpha = 0.92 * self.fade
+        alpha = 0.78 * self.fade
         t = self.time
         hunting = 0.0 if self.lit > 0.5 else 1.0
-        hover = 0.25 + 0.14 * math.sin(t * 1.2)
+        hover = 0.25 + 0.14 * math.sin(t * 1.2) + (0.35 if getattr(self, "mode", "") == "chase" else 0.0)
         root = R(T(IDENTITY, self.pos.x + j(1), self.pos.y + hover, self.pos.z + j(2)), self.yaw, Y)
         lean = 0.1 * hunting - 0.18 * (1.0 - hunting) + 0.04 * math.sin(t * 0.8)
         body = S(R(R(root, lean, X), 0.04 * math.sin(t * 0.6), Z), 1.15, 1.15, 1.15)
+        chase = 1.0 if getattr(self, "mode", "") == "chase" else 0.0
+        flow = (0.05 + 0.04 * chase, 2.0, (0.0, 0.25 * chase, -0.7 * chase))   # the robe streams out behind it
         for mesh, tex in self.HARVESTER:
-            out.append(Part(mesh, body, tex, robe, alpha=alpha))
+            out.append(Part(mesh, body, tex, robe, alpha=alpha, flow=flow))
         glint = (0.5 + 0.5 * hunting) * self.fade * (0.75 + 0.25 * math.sin(t * 2.3))
         for sx in (-0.05, 0.05):                                     # two ember eyes deep in the hood
             out.append(Part("sphere", S(T(body, 0.2 + sx, 2.52, 0.62), 0.03, 0.018, 0.012), "white", (0, 0, 0),

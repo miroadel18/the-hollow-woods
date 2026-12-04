@@ -148,6 +148,8 @@ class Game:
         self.messages = []
         self.note_text = None
         self.mouse_dx = self.mouse_dy = 0.0
+        self.held = set()               # keys held down (from the key events)
+        self.stuck_time = 0.0
         self.last_cursor = None
         self.caught_flash = 0.0
         self.end_time = 0.0
@@ -157,6 +159,7 @@ class Game:
         self.load_level(0)
         if not selftest:
             glfw.set_key_callback(window, self.on_key)
+            glfw.set_window_focus_callback(window, self.on_focus)
             glfw.set_cursor_pos_callback(window, self.on_cursor)
             glfw.set_scroll_callback(window, self.on_scroll)
             glfw.set_mouse_button_callback(window, self.on_mouse_button)
@@ -180,6 +183,12 @@ class Game:
             c = Creature(w.spawn, cfg["creature_speed"] + 0.3 * i)
             c.teleport_far(self.player, w, self.rng)
             c.delay = 14.0 + 10.0 * i       # a short calm before it starts hunting
+            self.creatures.append(c)
+        for i in range(cfg.get("chasers", 0)):   # CHASERS: appear far away, then fly at you - run!
+            c = Creature(w.spawn, 4.0)
+            c.chaser = True
+            c.teleport_far(self.player, w, self.rng)
+            c.delay = 35.0 + 25.0 * i
             self.creatures.append(c)
         self.adam = None
         # ---- soul flames: 'need' of the flame sticks burn at a time; each flame
@@ -411,7 +420,23 @@ class Game:
             glfw.set_input_mode(self.window, glfw.CURSOR, mode)
             self.last_cursor = None
 
+    def on_focus(self, win, focused):
+        """The window lost the keyboard (another app was clicked): PAUSE, so the game never
+        runs on while your keys go somewhere else."""
+        self.held.clear()
+        if not focused and self.state == "play":
+            self.state = "paused"
+
+    def key_down(self, k):
+        """Is key k held?  Asked TWO ways: the key events we received (self.held) and
+        glfw's own key state - so one missed reading can never drop a key."""
+        return k in self.held or glfw.get_key(self.window, k) == glfw.PRESS
+
     def on_key(self, win, key, scancode, action, mods):
+        if action == glfw.RELEASE:
+            self.held.discard(key)
+            return
+        self.held.add(key)
         if action != glfw.PRESS:
             return
         s = self.state
@@ -698,14 +723,16 @@ class Game:
         fwd = right = 0.0
         run = False
         if not self.selftest:
-            key = lambda k: glfw.get_key(win, k) == glfw.PRESS
+            key = self.key_down
             fwd = (1 if key(glfw.KEY_W) or key(glfw.KEY_UP) else 0) - (1 if key(glfw.KEY_S) or key(glfw.KEY_DOWN) else 0)
             right = (1 if key(glfw.KEY_D) or key(glfw.KEY_RIGHT) else 0) - (1 if key(glfw.KEY_A) or key(glfw.KEY_LEFT) else 0)
             run = key(glfw.KEY_LEFT_SHIFT) or key(glfw.KEY_RIGHT_SHIFT)
         else:
             fwd, right, run = getattr(self, "test_input", (0, 0, False))
 
+        before = glm.vec3(p.pos)
         p.update(dt, fwd, right, run, cam.yaw, cam.pitch, w)
+        self.check_stuck(dt, fwd, right, before)
         cam.update(dt, p, w)
         p.parts()                                       # also updates p.torch_tip
 
@@ -735,7 +762,7 @@ class Game:
                                     (0.8, 0.8, 0.8), (1.0, 0.65, 0.2, 1.0), 1.0, 0.05)
         self.update_flames(dt)
         if self.mere is not None:
-            holding = (not self.selftest) and glfw.get_key(win, glfw.KEY_E) == glfw.PRESS
+            holding = (not self.selftest) and self.key_down(glfw.KEY_E)
             self.mere.update(dt, holding)
         if w.gate_unlocked:
             w.gate_open = min(1.0, w.gate_open + dt * 0.35)
@@ -783,14 +810,32 @@ class Game:
                     self.say("It tore at your lantern! Your oil spills into the dark...", 3.5)
                     self.sound("hit", 1.0)
                     self.sound("scream", 0.6, c.chest())
-                elif d < 1.6 and not getattr(c, "from_fog", False):    # its claws reach further than its body
-                    self.state = "caught"
-                    self.sound("scream", 1.0)
-                    self.sound("hit", 1.0)
-                    self.caught_flash = 1.0
-                    self.capture_mouse(False)
+                elif d < 1.6 and not getattr(c, "from_fog", False) and c.respawning <= 0:
+                    if p.battery <= 0.0:                     # no light left to tear: it takes YOU
+                        self.state = "caught"
+                        self.sound("scream", 1.0)
+                        self.sound("hit", 1.0)
+                        self.caught_flash = 1.0
+                        self.capture_mouse(False)
+                    else:                                    # its claws tear at you: oil spills, you reel back
+                        p.battery = max(0.0, p.battery - 30.0)
+                        self.hit_flash = 1.0
+                        cam.shake = 1.6
+                        away = glm.vec3(p.pos.x - c.pos.x, 0, p.pos.z - c.pos.z)
+                        if glm.length(away) > 1e-3:
+                            q = w.collide(p.pos + glm.normalize(away) * 1.8, 0.3)
+                            p.pos = glm.vec3(q.x, w.walk_height(q.x, q.z), q.z)
+                        c.respawning = float(self.rng.uniform(6, 10))
+                        self.say("It tore at you! Your oil spills into the dark..." if p.battery > 0
+                                 else "Your lantern is empty. The next one will take you.", 3.5)
+                        self.sound("hit", 1.0)
+                        self.sound("scream", 0.7, c.chest())
         self.creatures = [c for c in self.creatures if not (getattr(c, "leaving", False) and c.fade <= 0.0)]
         self.danger = max(0.0, 1.0 - nearest / 16.0)
+        chasing = any(getattr(c, "mode", "") == "chase" and c.fade > 0.3 for c in self.creatures)
+        want = min(1.0, self.danger * (1.4 if chasing else 1.0))
+        self.fear = getattr(self, "fear", 0.0)
+        self.fear += (want - self.fear) * min(1.0, dt * (4.0 if want > self.fear else 1.2))
         # LIGHTS FLICKER when a ghost is near: the lantern and lamps sputter and dim, abruptly
         k = max(0.0, 1.0 - nearest / 15.0)
         if self.rng.random() < dt * 14:
@@ -945,9 +990,19 @@ class Game:
     def draw_parts(self, parts):
         old = self.scene._values.get("occluderFade", 0)
         self.scene.set_int("occluderFade", 0)          # characters themselves never fade
+        sh = self.scene
         for pt in parts:
             mesh = self.meshes[pt.mesh] if isinstance(pt.mesh, str) else pt.mesh   # a cloth brings its own mesh
+            # an imported model's texture keeps GLOSS in its alpha channel (models.py), not see-through
+            sh.set_int("glossInAlpha", 1 if isinstance(pt.texture, (int, np.integer)) else 0)
+            if pt.flow is not None:                     # cloth waves (scene.vs)
+                sh.set_float("flow", pt.flow[0])
+                sh.set_float("flowTop", pt.flow[1])
+                sh.set_vec3("flowTrail", pt.flow[2])
             self.draw(mesh, pt.matrix, pt.texture, pt.tint, pt.emission, pt.alpha, fog_scale=pt.fog_scale)
+            if pt.flow is not None:
+                sh.set_float("flow", 0.0)
+        sh.set_int("glossInAlpha", 0)
         self.scene.set_int("occluderFade", old)
 
     def draw_world(self, minimap=False):
@@ -1219,7 +1274,7 @@ class Game:
                 self.draw(w.water, IDENTITY, "water", (1.3, 1.6, 1.5), emission=(0.01, 0.025, 0.025),
                           alpha=0.82, spec=1.2, shininess=96)
             self.scene.set_vec2("uvOffset", 0, 0)
-        self.scene.set_vec3("rimColor", (0.45, 0.8, 1.2))          # the ghosts' cold glow
+        self.scene.set_vec3("rimColor", (0.06, 0.06, 0.07))        # (no blue glow: dark shapes in the fog)
         for c in self.creatures:
             if c.active and c.fade > 0.01:
                 self.draw_parts(c.parts())
@@ -1322,6 +1377,33 @@ class Game:
         sh.set_int("unlit", 0)
         return x0, y0, size
 
+    def check_stuck(self, dt, fwd, right, before):
+        """STUCK DETECTOR: a move key is held but the wraith hasn't moved for 0.35 s.
+        Report why in the terminal, then nudge it to the nearest free spot."""
+        p, w = self.player, self.world
+        moved = math.hypot(p.pos.x - before.x, p.pos.z - before.z)
+        if (fwd or right) and moved < p.WALK * dt * 0.05:
+            self.stuck_time += dt
+        else:
+            self.stuck_time = 0.0
+            return
+        if self.stuck_time < 0.35:
+            return
+        self.stuck_time = 0.0
+        print(f"[stuck] at ({p.pos.x:.1f}, {p.pos.z:.1f})  finite={all(map(math.isfinite, p.pos))}  "
+              f"state={self.state}  - nudging free")
+        if not all(map(math.isfinite, p.pos)):
+            p.pos = glm.vec3(w.spawn.x, w.walk_height(w.spawn.x, w.spawn.z), w.spawn.z)
+            return
+        for r in (0.6, 1.2, 2.0, 3.0):
+            for k in range(12):
+                a = k * math.pi / 6
+                q = glm.vec3(p.pos.x + math.cos(a) * r, 0, p.pos.z + math.sin(a) * r)
+                c = w.collide(q, 0.3)
+                if abs(c.x - q.x) + abs(c.z - q.z) < 1e-3:
+                    p.pos = glm.vec3(q.x, w.walk_height(q.x, q.z), q.z)
+                    return
+
     def map_landmarks(self):
         """(icon name, world position) of every landmark shown on the minimap."""
         w = self.world
@@ -1383,7 +1465,10 @@ class Game:
         self.render_scene(cam.view_matrix(), cam.projection(aspect), cam.position, light, aspect)
 
         # 2) colour grading, vignette, film grain -> onto the screen
-        self.post.end(fbw, fbh, self.time, self.env["look"])
+        look = dict(self.env["look"])
+        self.fear = getattr(self, "fear", 0.0)
+        look["fear"] = min(1.0, self.fear) if self.state == "play" else 0.0
+        self.post.end(fbw, fbh, self.time, look)
 
         # 3) minimap and HUD on top, at full resolution, not graded
         minimap = None
@@ -1411,9 +1496,9 @@ class Game:
                 # the darkness closes in from the edges, pulsing with the heartbeat
                 beat = 0.75 + 0.25 * abs(math.sin(self.time * (3 + 5 * self.danger)))
                 h.fullscreen("vignette", (0.0, 0.01, 0.03, min(1.0, self.danger * 1.25) * beat))
-            if getattr(self, "hit_flash", 0) > 0:                   # the fog ghost struck: a cold flash
-                h.fullscreen("vignette", (0.55, 0.75, 1.0, self.hit_flash))
-                h.rect(0, 0, W, H, (0.6, 0.75, 1.0, 0.35 * self.hit_flash))
+            if getattr(self, "hit_flash", 0) > 0:                   # a Harvester struck: the dark slams in
+                h.fullscreen("vignette", (0.0, 0.0, 0.0, min(1.0, self.hit_flash * 1.3)))
+                h.rect(0, 0, W, H, (0.0, 0.0, 0.0, 0.55 * self.hit_flash))
             pad = 24 * sc
             film = self.ride is not None                           # the ride is a film: no game HUD
             # chapter + keys (top left)

@@ -231,14 +231,48 @@ class World:
         return float(self.height(x, z))
 
     def surface(self, x, z):
-        """What cloth rests on: the ground, or the ICE over the frozen water (numpy-friendly)."""
+        """What cloth rests on: the ground, the ICE over frozen water, or a SNOW HILL (numpy-friendly)."""
         h = self.height(x, z)
         if self.water_level is not None and self.cfg.get("frozen"):
             h = np.maximum(h, self.water_level + 0.02)
-        return h
+        return h + self.hill_height(x, z)
+
+    def hill_height(self, x, z):
+        """How much snow the hills add at (x, z): h * (1 - r^2)^2, the same shape as _mound."""
+        hills = getattr(self, "hills", None)
+        if not hills:
+            return 0.0 * x
+        out = 0.0 * x
+        for cx, cz, rx, rz, h, c, s_ in hills:
+            lx = ((x - cx) * c - (z - cz) * s_) / rx
+            lz = ((x - cx) * s_ + (z - cz) * c) / rz
+            r2 = np.minimum(lx * lx + lz * lz, 1.0)
+            out = np.maximum(out, h * (1.0 - r2) ** 2)
+        return out
+
+    def _snow_hills(self, n):
+        """Wide hills of snow off the path; you float UP over them (walk_height knows them)."""
+        rng, L = self.rng, self.L
+        self.hills = []
+        tries = 0
+        while len(self.hills) < n and tries < n * 80:
+            tries += 1
+            x, z = float(rng.uniform(-L + 4, L - 4)), float(rng.uniform(-L + 4, self.gate.z - 8))
+            if self.path_dist(x, z) < 9.0 or not self._free(x, z, 4.0):
+                continue
+            if any((x - cx) ** 2 + (z - cz) ** 2 < 14 ** 2 for cx, cz, *_ in self.hills):
+                continue
+            rx, rz = float(rng.uniform(5, 10)), float(rng.uniform(4, 8))
+            if self.water_level is not None and self.ground(x, z) < self.water_level + 0.4:
+                continue                                    # not on the ice
+            if any(math.hypot(it.pos.x - x, it.pos.z - z) < max(rx, rz) + 1.0 for it in self.items):
+                continue                                    # never bury an oil flask
+            h, yaw = float(rng.uniform(0.9, 2.0)), float(rng.uniform(0, 6.28))
+            self.add("snow_drift", self._mound(x, z, rx, rz, h, yaw, rings=10, segs=28))
+            self.hills.append((x, z, rx, rz, h, math.cos(yaw), math.sin(yaw)))
 
     def walk_height(self, x, z):
-        h = self.ground(x, z)
+        h = self.ground(x, z) + float(self.hill_height(x, z))
         if self.water_level is not None:
             # frozen water: you float over the ICE; open water: you wade in it
             h = max(h, self.water_level + 0.02 if self.cfg.get("frozen") else self.water_level - 0.45)
@@ -1159,6 +1193,8 @@ class World:
         elif cfg.get("layout") == "frozen_mere":
             import mere
             mere.build_sites(self)
+            self._scattered_ruins()                     # snowed-in ruins here and there
+            self._snow_hills(cfg.get("snow_hills", 0))
         # lamps along the path (every chapter)
         for s in self.sticks:
             self._flame_stick(s)

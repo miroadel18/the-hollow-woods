@@ -13,6 +13,7 @@ speaks only in riddles.  Every riddle is TRUE and points to one landmark.
 import math
 
 import glm
+from OpenGL import GL
 
 import meshes as M
 
@@ -175,23 +176,11 @@ def _pier(w, c):
 
 
 def _oak(w, c):
-    """The oldest tree: a huge dead oak with empty lantern cages hanging on chains."""
-    rng = w.rng
+    """The oldest tree: a huge dead oak, black against the fog."""
     r = w._bare_tree(c.x, c.z, 17.0)
     w.circles.append((c.x, c.z, r + 0.2))
     w.tree_circles.add((c.x, c.z, r + 0.2))
     y = w.ground(c.x, c.z)
-    for k in range(5):
-        a = k * 1.3 + 0.4
-        d = float(rng.uniform(2.2, 3.6))
-        p = glm.vec3(c.x + math.cos(a) * d, y + float(rng.uniform(4.2, 5.6)), c.z + math.sin(a) * d)
-        drop = float(rng.uniform(0.8, 1.8))
-        w.add("iron", M.segment(p, p - glm.vec3(0, drop, 0), 0.015, 0.015, 4))
-        q = p - glm.vec3(0, drop + 0.25, 0)
-        for sx, sz in ((-1, -1), (-1, 1), (1, -1), (1, 1)):          # an empty cage
-            w.add("iron", M.transform(M.box(0.03, 0.42, 0.03), T(q.x + sx * 0.13, q.y, q.z + sz * 0.13)))
-        for dy in (-0.21, 0.21):
-            w.add("iron", M.transform(M.box(0.3, 0.03, 0.3), T(q.x, q.y + dy, q.z)))
     to_path = _toward_path(c)
     root = c + to_path * (r + 1.4)
     return glm.vec3(root.x, 0, root.z)
@@ -239,8 +228,9 @@ class Seals:
         self.names = [str(n) for n in game.rng.choice(names, 3, replace=False)]   # random each game
         self.pos = {}
         for n in self.names:
-            s = w.seal_spots[n]
+            s = self._hidden_spot(w, w.corner_spots[n], game.rng)
             self.pos[n] = glm.vec3(s.x, w.walk_height(s.x, s.z), s.z)
+        self.shards = {n: self._make_shards(game.rng) for n in self.names}
         self.broken = set()
         self.hold = 0.0
         self.near = None
@@ -250,6 +240,31 @@ class Seals:
             self.queue.append([t, line, 6.0])
             t = 0.4
         self.queue.append([0.4, self.riddle_text(), 11.0])
+
+    @staticmethod
+    def _hidden_spot(w, c, rng):
+        """The riddle names the LANDMARK - the seal itself is hidden 5-8 m away from it, on
+        a random side, so you must search around it with your lantern."""
+        for _ in range(200):
+            a = rng.uniform(0, 2 * math.pi)
+            d = rng.uniform(5.0, 8.0)
+            q = glm.vec3(c.x + math.cos(a) * d, 0, c.z + math.sin(a) * d)
+            f = w.collide(q, 1.2)
+            if abs(f.x - q.x) + abs(f.z - q.z) < 1e-3 and w.path_dist(q.x, q.z) > 5.0:
+                return q
+        return glm.vec3(c.x + 5.0, 0, c.z)
+
+    @staticmethod
+    def _make_shards(rng):
+        """A cluster of jagged ice shards: (offset x, z, height, width, tilt, turn) each."""
+        out = []
+        for k in range(9):
+            a = k * 2 * math.pi / 9 + rng.uniform(-0.3, 0.3)
+            r = rng.uniform(0.15, 0.55) if k else 0.0
+            h = rng.uniform(1.4, 2.1) if k < 3 else rng.uniform(0.5, 1.2)
+            out.append((math.cos(a) * r, math.sin(a) * r, h, rng.uniform(0.18, 0.34),
+                        rng.uniform(0.15, 0.5) if k else rng.uniform(0.0, 0.12), a))
+        return out
 
     # ---- what the spirit says ----------------------------------------------
     def target(self):
@@ -289,7 +304,7 @@ class Seals:
             q = self.pos[n]
             if math.hypot(q.x - p.x, q.z - p.z) < self.REACH:
                 self.near = n
-            if g.rng.random() < dt * 30:                              # the chained soul flame flickers
+            if math.hypot(q.x - p.x, q.z - p.z) < 9.0 and g.rng.random() < dt * 30:   # the frozen flame flickers
                 g.particles.emit(self.flame_pos(n), 1, (0.06, 0.04, 0.06), (0, 0.9, 0), (0.15, 0.3, 0.15),
                                  (0.5, 0.75, 1.0, 0.9), 0.7, 0.16)
         if self.near is not None and holding_e:
@@ -321,8 +336,8 @@ class Seals:
         q = self.pos[n]
         g.particles.emit(self.flame_pos(n), 90, (0.2, 0.2, 0.2), (0, 1.0, 0), (2.2, 2.0, 2.2),
                          (0.55, 0.8, 1.0, 1.0), 1.6, 0.08)
-        g.particles.emit(q + glm.vec3(0, 0.2, 0), 50, (1.0, 0.05, 1.0), (0, 0.4, 0), (2.5, 0.6, 2.5),
-                         (0.7, 0.85, 1.0, 0.7), 1.2, 0.12, additive=False)
+        g.particles.emit(q + glm.vec3(0, 0.8, 0), 70, (0.5, 0.6, 0.5), (0, 1.5, 0), (3.0, 2.0, 3.0),
+                         (0.85, 0.92, 1.0, 0.9), 1.0, 0.06, additive=False)       # shattered ice
         g.sound("hit", 0.7)
         g.sound("chime", 0.9)
         g.camera.shake = 1.0
@@ -339,53 +354,36 @@ class Seals:
             g.sound("gate", 0.6)
 
     def flame_pos(self, n):
-        return self.pos[n] + glm.vec3(0, 1.35 + 0.06 * math.sin(self.game.time * 2.0 + len(n)), 0)
+        return self.pos[n] + glm.vec3(0, 0.95 + 0.05 * math.sin(self.game.time * 2.0 + len(n)), 0)
 
     # ---- drawing -------------------------------------------------------------------
     def draw(self):
-        """A seal: a dark stone disc with a ring of glowing runes, four short posts, and
-        iron chains from the posts to a soul flame held in the air above it."""
+        """A seal: a soul flame FROZEN inside a cluster of jagged ice shards.  From afar it
+        is just an icy rock in the snow; the flame inside only shows when you are close."""
         g = self.game
         t = g.time
+        p = g.player.pos
+        GL.glEnable(GL.GL_BLEND)
+        GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
         for n in self.names:
             q = self.pos[n]
             whole = n not in self.broken
-            pulse = (0.75 + 0.25 * math.sin(t * 2.2 + len(n))) if whole else 0.0
-            if whole and self.near == n:
-                pulse += 0.6 * self.hold / self.BREAK_TIME
-            g.draw(g.meshes["cyl"], glm.scale(T(q.x, q.y - 0.05, q.z), glm.vec3(2.4, 0.16, 2.4)), "stone",
-                   (0.32, 0.32, 0.36))
-            for k in range(12):                                       # the runes
-                a = k * math.pi / 6
-                m = glm.rotate(T(q.x + math.cos(a) * 0.85, q.y + 0.12, q.z + math.sin(a) * 0.85), -a, UP)
-                g.draw(g.meshes["box"], glm.scale(m, glm.vec3(0.08, 0.03, 0.22 if k % 2 else 0.12)), "white",
-                       (0.05, 0.05, 0.06), (0.5 * pulse, 0.9 * pulse, 1.6 * pulse))
-            f = self.flame_pos(n)
-            for k in range(4):
-                a = k * math.pi / 2 + math.pi / 4
-                b = glm.vec3(q.x + math.cos(a) * 1.25, q.y, q.z + math.sin(a) * 1.25)
-                g.draw(g.meshes["box"], glm.scale(T(b.x, b.y + 0.5, b.z), glm.vec3(0.2, 1.0, 0.2)), "stone",
-                       (0.4, 0.4, 0.44))
-                if whole:                                             # a taut chain to the flame
-                    self._rod(b + glm.vec3(0, 0.95, 0), f, 0.025)
-                else:                                                 # snapped: a short end hangs down
-                    self._rod(b + glm.vec3(0, 0.95, 0), b + glm.vec3(0, 0.45, 0), 0.025)
+            d = math.hypot(q.x - p.x, q.z - p.z)
+            near = max(0.0, min(1.0, (9.0 - d) / 5.0))                 # the flame shows within ~8 m
             if whole:
-                fl = 1.0 + 0.12 * math.sin(t * 17 + len(n))
-                g.draw(g.meshes["sphere"], glm.scale(T(f.x, f.y, f.z), glm.vec3(0.24, 0.48 * fl, 0.24)),
-                       "white", (0, 0, 0), (1.1, 1.6, 2.4))
-
-    def _rod(self, a, b, r):
-        """Draw the unit cylinder (y from 0 to 1) stretched from point a to point b."""
-        g = self.game
-        d = b - a
-        length = glm.length(d)
-        if length < 1e-4:
-            return
-        d /= length
-        axis = glm.cross(UP, d)
-        m = T(a.x, a.y, a.z)
-        if glm.length(axis) > 1e-5:
-            m = glm.rotate(m, math.acos(max(-1.0, min(1.0, d.y))), glm.normalize(axis))
-        g.draw(g.meshes["cyl"], glm.scale(m, glm.vec3(r * 2, length, r * 2)), "metal", (0.3, 0.3, 0.33),
-               spec=0.6, shininess=40)
+                f = self.flame_pos(n)
+                fl = (1.0 + 0.12 * math.sin(t * 17 + len(n))) * near
+                g.draw(g.meshes["sphere"], glm.scale(T(f.x, f.y, f.z), glm.vec3(0.2, 0.4, 0.2) * max(fl, 0.01)),
+                       "white", (0, 0, 0), (1.1 * fl, 1.6 * fl, 2.4 * fl))
+            crack = self.hold / self.BREAK_TIME if (whole and self.near == n) else 0.0
+            for k, (ox, oz, h, wdt, tilt, turn) in enumerate(self.shards[n]):
+                if not whole:
+                    h *= 0.25                                          # shattered: stumps
+                jx = math.sin(t * 60 + k) * 0.02 * crack                # shaking as it cracks
+                m = glm.rotate(T(q.x + ox + jx, q.y - 0.15, q.z + oz), turn, UP)
+                m = glm.rotate(m, tilt, glm.vec3(1, 0, 0))
+                glow = 0.25 * near * (1.0 + 2.0 * crack) if whole else 0.0
+                g.draw(g.meshes["box"], glm.scale(T(0, h / 2, 0, m), glm.vec3(wdt, h, wdt * 0.8)), "ice",
+                       (0.75, 0.82, 0.9), (0.12 * glow, 0.2 * glow, 0.35 * glow), alpha=0.82, spec=1.6,
+                       shininess=120)
+        GL.glDisable(GL.GL_BLEND)

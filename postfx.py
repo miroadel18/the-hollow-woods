@@ -150,6 +150,7 @@ class PostFX:
         sh.set_vec3("grade", look["grade"])
         sh.set_float("grain", look["grain"])
         sh.set_float("vignette", look["vignette"])
+        sh.set_float("fear", look.get("fear", 0.0))
         sh.set_vec2("resolution", screen_w, screen_h)
         sh.set_int("bloomTex", 1)
         sh.set_float("bloomStrength", look.get("bloom", 0.55))
