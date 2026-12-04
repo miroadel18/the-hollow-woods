@@ -22,37 +22,37 @@ UP = glm.vec3(0, 1, 0)
 # name: (x, z as a fraction of the map's half size, clear radius, map symbol, riddle)
 SITES = {
     "boat": ((-0.55, -0.45), 9.0, "boat",
-             "It carried the living across and never came back for them. "
-             "Now the ice holds it like a fist. Look where nothing will ever sail again."),
+             "It bore the living o'er the water and ne'er returned for them. "
+             "Now doth the ice hold it fast, as a fist. Seek thou where naught shall ever sail again."),
     "bell": ((0.55, -0.55), 8.0, "bell",
-             "It has a tongue but no mouth. It called the village to prayer... and then to the water. "
-             "Find the voice that hangs and does not sing."),
+             "It hath a tongue yet no mouth. It called the village unto prayer... and then unto the water. "
+             "Find the voice that hangeth and singeth not."),
     "lady": ((-0.6, 0.15), 8.0, "statues",
-             "She stands where she was lost, weeping stone tears that never fall. "
-             "Kneel before the one who tried to set me free."),
+             "She standeth where she was lost, weeping tears of stone that never fall. "
+             "Kneel thou before the one who sought to set me free."),
     "pier": ((0.6, 0.05), 9.0, "pier",
-             "A road of bones made of wood. It walks into the water and stops. "
-             "Go where the road gave up."),
+             "A road of bones, fashioned of wood. It walketh into the water, and there it endeth. "
+             "Go thou where the road gave up."),
     "oak": ((0.05, -0.2), 9.0, "oak",
-             "The oldest of my children. They hung lanterns from its arms so the dead could find their way. "
-             "It is the tallest thing here that is not stone."),
+             "Eldest of all my children. They hung lanterns from its arms, that the dead might find their way. "
+             "'Tis the tallest thing here that is not stone."),
     "stones": ((-0.35, 0.6), 9.0, "stones",
-               "Seven stand in a ring and never speak; their names were buried with them. "
-               "Stand in the middle of the silent."),
+               "Seven stand in a ring and speak not; their names were buried with them. "
+               "Stand thou in the midst of the silent."),
     "tower": ((0.45, 0.6), 10.0, "watchtower",
-              "The girl watched for her father from up there, every night, until she stopped. "
-              "Find the stair that leads to an empty window."),
+              "The maid kept watch for her father from on high, each night, until she watched no more. "
+              "Find the stair that leadeth to an empty window."),
 }
 
 INTRO_LINES = [
-    "You hear me now. The flames you carried woke my voice inside you.",
-    "Three seals chain me to this frozen place. Each one holds a soul that was stolen.",
-    "I cannot say where they are. I was bound with riddles, and I speak only in riddles.",
+    "Now mayst thou answer me, and I shall hear thee. We are bound, thou and I.",
+    "Three seals bind me to this frozen place, and each doth hold a soul that was stolen.",
+    "I may not tell thee where they lie. In riddles was I bound, and in riddles alone may I speak.",
 ]
 BROKEN_LINES = [
-    "One chain falls... I remember the sky.",
-    "Two. My roots reach the castle again. Hurry - they can feel it too.",
-    "The last chain breaks. The gate stands open. Come to the castle. Come to me.",
+    "One chain falleth... I remember the sky.",
+    "Two. My roots reach the castle once more. Make haste - they feel it also.",
+    "The last chain is broken. The gate standeth open. Come thou to the castle. Come unto me.",
 ]
 
 

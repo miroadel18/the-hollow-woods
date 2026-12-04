@@ -47,14 +47,14 @@ CONTROL = [
 
 # what the spirit says during the ride: (distance in metres along the track, text)
 # PLACEHOLDER lines - the real story is written at the end of the project
-NARRATION = [
-    (14, "The flames you carry are warm with my memory... Can you hear me, little lantern?"),
-    (90, "Good. Then listen. This line once carried the living up to the castle."),
-    (165, "There - in the fog. Another castle. They say it sank into the mist with everyone inside."),
-    (265, "Now the line carries only the lost. Like you. Like me."),
-    (345, "Do you see her? Do not look into her eyes."),
-    (440, "This bridge remembers every weight it carried. It will not hold yours for long."),
-    (560, "We are close now. When we stop... speak to me. I will hear you."),
+NARRATION = [   # the greater spirit tells its story (old English: it is very old)
+    (14, "The flames thou bearest are warm with my memory... Canst thou hear me, little lantern?"),
+    (90, "Hearken, then. This line once bore the living up unto the castle of Blackmere."),
+    (165, "There, in the mist - the old keep. A lord dwelt there who would not die."),
+    (265, "He chained me, the spirit of this wood, and fed upon the souls of all who perished here."),
+    (345, "Dost thou see her? 'Tis his lady, Elinor. She sought to free me. Look not into her eyes."),
+    (440, "This bridge remembereth every weight it bore. It shall not hold thine for long."),
+    (560, "We draw near. Soon shalt thou answer me, and I shall hear thee."),
 ]
 
 
@@ -639,7 +639,7 @@ class Ride:
         n = int(dt * 70 * self.torch_power + rng.random())
         if n:
             g.particles.emit(self.torch, n, (0.06, 0.03, 0.06), vel * 0.75 + glm.vec3(0, 1.3, 0), (0.25, 0.4, 0.25),
-                             (1.0, 0.55 + 0.25 * rng.random(), 0.15, 0.95), 0.4, 0.13 * (0.5 + 0.5 * self.torch_power))
+                             (1.0, 0.38 + 0.18 * rng.random(), 0.06, 0.5), 0.4, 0.13 * (0.5 + 0.5 * self.torch_power))
         if rng.random() < dt * 6:
             g.particles.emit(self.torch, 1, (0.05, 0.05, 0.05), vel * 0.6 + glm.vec3(0, 2.0, 0), (0.6, 0.6, 0.6),
                              (1.0, 0.6, 0.2, 1.0), 1.5, 0.025)
@@ -751,7 +751,7 @@ class Ride:
         out.append(Part("cyl", glm.scale(T(-0.55, 2.08, 1.05, m), glm.vec3(0.32, 0.15, 0.32)), "metal", (0.3, 0.28, 0.27)))
         k = self.torch_power
         out.append(Part("sphere", glm.scale(T(-0.55, 2.28, 1.05, m), glm.vec3(0.2, 0.3, 0.2) * (0.6 + 0.4 * k)),
-                        "white", (0, 0, 0), (2.8 * k, 1.5 * k, 0.4 * k)))
+                        "white", (0, 0, 0), (2.2 * k, 0.75 * k, 0.12 * k)))     # an ORANGE flame core (blue = soul flames only)
         return out
 
     def falling_matrix(self, piece):

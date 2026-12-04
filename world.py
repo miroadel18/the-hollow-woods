@@ -1458,7 +1458,7 @@ class World:
         "iron": ("metal", (0.35, 0.35, 0.38), 0.5, 40, {}),
         "wax": ("white", (0.85, 0.82, 0.75), 0.2, 16, {"emission": (0.08, 0.06, 0.03)}),
         "flame": ("white", (0, 0, 0), 0.0, 1, {"emission": (2.5, 1.5, 0.5), "on_minimap": False}),
-        "lamp_glass": ("white", (0.1, 0.1, 0.1), 0.0, 1, {"emission": (2.0, 1.25, 0.55)}),
+        "lamp_glass": ("white", (0.1, 0.1, 0.1), 0.0, 1, {"emission": (1.7, 0.6, 0.1)}),   # warm amber (blue is only for soul flames)
         "char": ("white", (0.05, 0.045, 0.04), 0.0, 1, {"emission": (0.25, 0.06, 0.0)}),   # burnt / glowing embers
         "cloth_red": ("wool", (0.32, 0.08, 0.07), 0.05, 8, {}),
         "snow_drift": ("snow", (0.8, 0.82, 0.86), 0.25, 24, {}),

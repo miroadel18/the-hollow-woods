@@ -452,6 +452,13 @@ class Game:
             elif key == glfw.KEY_B:
                 self.beam_enabled = not self.beam_enabled
                 self.say("Volumetric beam " + ("ON" if self.beam_enabled else "OFF"))
+            elif key == glfw.KEY_K:                     # TRY another body for the wraith
+                st = self.player.STYLES
+                self.player.style = st[(st.index(self.player.style) + 1) % len(st)]
+                Player.style = self.player.style        # keep it for the next chapters
+                self.player._parts_key = None
+                self.say("Wraith body: " + {"classic": "the cloak and cape", "mantle": "the long mantle",
+                                             "shadow": "the ragged shadow"}[self.player.style], 2.5)
             elif key == glfw.KEY_T and getattr(self, "mere", None) is not None:
                 self.mere.repeat_riddle()           # "say it again" (later: hold T to TALK to the spirit)
             elif key == glfw.KEY_E:
@@ -989,7 +996,7 @@ class Game:
                     if b < 0.98:
                         m = glm.scale(glm.translate(IDENTITY, p), glm.vec3(0.27, 0.43, 0.27))
                         self.draw(self.meshes["box"], m, "white", (0.03, 0.03, 0.03),
-                                  emission=(2.0 * b, 1.25 * b, 0.55 * b))
+                                  emission=(1.7 * b, 0.6 * b, 0.1 * b))
         # items
         for it in w.items:
             if it.kind == "note":
@@ -1241,14 +1248,14 @@ class Game:
             if name == "lamp":
                 b = self.scares.lamp_brightness(p)
                 if b > 0.02:
-                    halos.append((tuple(p), 1.5, (1.0, 0.72, 0.4, 0.45 * b)))
+                    halos.append((tuple(p), 1.5, (1.0, 0.55, 0.18, 0.45 * b)))
             elif name == "candle":
                 halos.append((tuple(p), 0.7 + 0.05 * math.sin(t * 13), (1.0, 0.65, 0.3, 0.55)))
             elif name == "fire":
                 halos.append((tuple(p), 2.6 + 0.2 * math.sin(t * 9), (1.0, 0.55, 0.2, 0.4)))
             elif name == "torch":
                 k = self.ride.torch_power if self.ride else 1.0
-                halos.append((tuple(p), (1.1 + 0.1 * math.sin(t * 13)) * k, (1.0, 0.6, 0.25, 0.5)))
+                halos.append((tuple(p), (1.1 + 0.1 * math.sin(t * 13)) * k, (1.0, 0.5, 0.12, 0.38)))
             elif name == "cabin":
                 halos.append((tuple(p + glm.vec3(0, 0, 1.1)), 1.6, (1.0, 0.6, 0.3, 0.4)))
             elif name == "gate_orb":

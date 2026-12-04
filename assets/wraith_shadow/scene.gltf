@@ -3,9 +3,6 @@
 		"generator":"Khronos glTF Blender I/O v5.3.43",
 		"version":"2.0"
 	},
-	"extensionsUsed":[
-		"KHR_materials_specular"
-	],
 	"scene":0,
 	"scenes":[
 		{
@@ -18,36 +15,23 @@
 	"nodes":[
 		{
 			"mesh":0,
-			"name":"Skull_0 [4601641]_Skull_Skull_0"
+			"name":"temp_Material.072_0"
 		}
 	],
 	"materials":[
 		{
 			"doubleSided":true,
-			"extensions":{
-				"KHR_materials_specular":{
-					"specularFactor":0.8500000238418579,
-					"specularTexture":{
-						"index":0
-					}
-				}
-			},
-			"name":"Skull_Skull",
-			"normalTexture":{
-				"index":1
-			},
+			"name":"Material.072",
 			"pbrMetallicRoughness":{
 				"baseColorTexture":{
-					"index":2
-				},
-				"metallicFactor":0,
-				"roughnessFactor":0.699999988079071
+					"index":0
+				}
 			}
 		}
 	],
 	"meshes":[
 		{
-			"name":"Skull_0 [4601641]_Skull_Skull_0",
+			"name":"temp_Material.072_0",
 			"primitives":[
 				{
 					"attributes":{
@@ -65,92 +49,74 @@
 		{
 			"sampler":0,
 			"source":0
-		},
-		{
-			"sampler":0,
-			"source":1
-		},
-		{
-			"sampler":0,
-			"source":2
 		}
 	],
 	"images":[
 		{
 			"mimeType":"image/png",
-			"name":"Skull_Skull_specularf0",
-			"uri":"textures/Skull_Skull_specularf0.png"
-		},
-		{
-			"mimeType":"image/png",
-			"name":"Skull_Skull_normal",
-			"uri":"textures/Skull_Skull_normal.png"
-		},
-		{
-			"mimeType":"image/png",
-			"name":"Skull_Skull_baseColor",
-			"uri":"textures/Skull_Skull_baseColor.png"
+			"name":"Material.072_baseColor",
+			"uri":"textures/Material.072_baseColor.png"
 		}
 	],
 	"accessors":[
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":3997,
+			"count":28899,
 			"max":[
-				0.07063790410757065,
-				0.11000001430511475,
-				0.08975794911384583
+				0.5099092721939087,
+				2.049999952316284,
+				0.3074282705783844
 			],
 			"min":[
-				-0.07063790410757065,
-				-0.11000001430511475,
-				-0.08975794911384583
+				-0.5099092721939087,
+				0,
+				-0.3074282705783844
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":3997,
+			"count":28899,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5126,
-			"count":3997,
+			"count":28899,
 			"type":"VEC2"
 		},
 		{
 			"bufferView":3,
 			"componentType":5123,
-			"count":17997,
+			"count":28899,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":47964,
+			"byteLength":346788,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":47964,
-			"byteOffset":47964,
+			"byteLength":346788,
+			"byteOffset":346788,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":31976,
-			"byteOffset":95928,
+			"byteLength":231192,
+			"byteOffset":693576,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":35994,
-			"byteOffset":127904,
+			"byteLength":57798,
+			"byteOffset":924768,
 			"target":34963
 		}
 	],
@@ -162,7 +128,7 @@
 	],
 	"buffers":[
 		{
-			"byteLength":163900,
+			"byteLength":982568,
 			"uri":"scene.bin"
 		}
 	]

@@ -190,7 +190,23 @@ class Wraith(Character):
         #   the old oil lantern, origin = the top of its carrying handle (it hangs from there)
         #   the skull inside the hood (from "Grim Reaper_01"), origin = its centre
         cls.LANTERN = [(mesh, mat.albedo) for mesh, mat in models.get("lantern_game", white_texture, keep_origin=True).parts]
-        cls.SKULL = [(mesh, mat.albedo) for mesh, mat in models.get("wraith_skull", white_texture, keep_origin=True).parts]
+        # two other BODIES to try (K switches): whole statues of a hooded figure, faceless
+        cls.BODIES = {}
+        for name in ("wraith_mantle", "wraith_shadow"):
+            cls.BODIES[name] = [(mesh, mat.albedo) for mesh, mat in models.get(name, white_texture, keep_origin=True).parts]
+
+    # body style: "classic" (our Blender pieces + the cloth cape), "mantle" (the long black
+    # mantle from Grim Reaper_01), "shadow" (the ragged Shadow Wraith).  For the two
+    # imported statues: where to shift the model so the hood is over the root, where the
+    # darkness in the hood goes, and the hand the lantern hangs from (model space, metres).
+    STYLES = ["classic", "mantle", "shadow"]
+    STATUE = {
+        "mantle": dict(model="wraith_mantle", shift=(0.04, -0.12, -0.85), void=(-0.04, 2.0, 0.95, 0.13, 0.17, 0.1),
+                       hand=(-0.5, 1.53, 1.41), tint=(0.5, 0.48, 0.5)),
+        "shadow": dict(model="wraith_shadow", shift=(0.0, -0.05, 0.0), void=(0.0, 1.82, 0.07, 0.11, 0.14, 0.08),
+                       hand=(0.36, 0.66, 0.02), tint=(0.45, 0.45, 0.5)),
+    }
+    style = "classic"
 
     # where the cape hangs from: an arc across the back of the shoulders (body space)
     CAPE_ARC = [(math.sin(a) * 0.31, 1.5, -math.cos(a) * 0.23) for a in np.linspace(-1.75, 1.75, 26)]
@@ -251,25 +267,19 @@ class Wraith(Character):
         root = R(T(IDENTITY, self.pos.x, self.pos.y + hover, self.pos.z), self.yaw, Y)
         body = R(root, 0.1 * mv + 0.14 * run, X)                         # lean into the movement
 
+        if self.style != "classic":
+            return self._build_statue(out, root, body, t)
         W = self.MESHES                                                  # Blender-made pieces (tools/blender/wraith.py)
         bone = (0.2, 0.19, 0.18)
         # the robe (pleated, torn hem) + shoulders
         out.append(Part(W["robe"], body, "wool", cloak))
         out.append(Part("sphere", S(T(body, 0, 1.5, 0), 0.52, 0.22, 0.34), "wool", cloak))
 
-        # the hood: a shell with a deep opening; inside only darkness and two faint eyes
+        # the hood: a shell with a deep opening; inside only darkness
         head = R(T(body, 0, 1.74, 0.02), -0.12 * self.aim_pitch + math.sin(t * 0.7) * 0.04, X)
         out.append(Part(W["hood"], head, "wool", cloak))
-        out.append(Part("sphere", S(T(head, 0, 0.03, -0.06), 0.24, 0.3, 0.26), "white", (0, 0, 0)))
-        # a SKULL deep in the hood: dim bone, only the lantern catches it
-        skull = R(T(head, 0, 0.01, 0.03), 0.62, Y)          # (the model looks a little to the side)
-        skull = R(skull, 0.12, X)                            # chin slightly down
-        for mesh, tex in self.SKULL:
-            out.append(Part(mesh, skull, tex, (0.42, 0.4, 0.37)))
-        glow = 0.5 + 0.15 * math.sin(t * 1.3)
-        for sx in (-0.032, 0.036):                           # cold sparks in the eye sockets
-            out.append(Part("sphere", S(T(skull, sx, 0.03, 0.055), 0.014, 0.01, 0.006), "white", (0, 0, 0),
-                            (0.9 * glow, 1.2 * glow, 1.8 * glow)))
+        out.append(Part("sphere", S(T(head, 0, 0.03, -0.02), 0.26, 0.32, 0.3), "white", (0, 0, 0)))
+        # no face at all: only darkness inside the hood
 
         # the long CAPE: a simulated cloth (cloth.py) hanging from the shoulders
         self.update_cape(body)
@@ -292,7 +302,11 @@ class Wraith(Character):
         out.append(Part(W["hand"], R(T(el, 0, -0.27, 0), 0.5, X), "stone", bone))   # gripping the lantern's ring
 
         # the lantern hangs STRAIGHT DOWN from the hand (gravity), whatever the arm does
-        hp = glm.vec3(hand * glm.vec4(0, 0, 0, 1))
+        self._lantern(out, glm.vec3(hand * glm.vec4(0, 0, 0, 1)), t)
+        return out
+
+    def _lantern(self, out, hp, t):
+        """The old oil lantern hanging from point hp, swinging like a pendulum."""
         lan = R(R(T(IDENTITY, *hp), self.yaw, Y), self.swing, X)
         lan = R(lan, math.sin(t * 2.1) * 0.05, Z)
         lan = T(lan, 0, 0.02, 0)                             # the handle's top sits in the bony fingers
@@ -308,6 +322,18 @@ class Wraith(Character):
         out.append(Part("sphere", S(box, 0.042, 0.048, 0.042), "white", (0.08, 0.07, 0.06), glass, alpha=0.45))
         self.lantern_pos = glm.vec3(box * glm.vec4(0, 0, 0, 1))
         self.torch_tip = self.lantern_pos
+
+    def _build_statue(self, out, root, body, t):
+        """One of the imported bodies: the whole figure is ONE model (it floats, bobs and
+        leans with the hierarchy above), an empty black hood, the lantern in its hand."""
+        st = self.STATUE[self.style]
+        m = T(body, *st["shift"])
+        for mesh, tex in self.BODIES[st["model"]]:
+            out.append(Part(mesh, m, tex, st["tint"]))
+        vx, vy, vz, sx, sy, sz = st["void"]
+        out.append(Part("sphere", S(T(m, vx, vy, vz), sx, sy, sz), "white", (0, 0, 0)))
+        self.cape.pos = None                                 # (no cloth cape on these)
+        self._lantern(out, glm.vec3(m * glm.vec4(*st["hand"], 1)), t)
         return out
 
     def head_position(self):
