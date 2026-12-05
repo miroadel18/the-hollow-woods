@@ -403,7 +403,7 @@ class Creature:
                 mode, self.timer = "still", float(rng.uniform(0.7, 2.2))
             elif dist > 0.01:
                 step = glm.normalize(to_player) * self.speed * 2.6 * dt  # a sudden, fast dash
-                new = world.collide(self.pos + step, 0.45)
+                new = self.pos + step if getattr(world, "ghosts_pass", False) else world.collide(self.pos + step, 0.45)
                 self.pos = glm.vec3(new.x, world.walk_height(new.x, new.z), new.z)
         self.mode = mode
 
@@ -440,7 +440,7 @@ class Creature:
             elif dist > 0.01:
                 speed = self.CHASE_SPEED * (0.45 if lit else 1.0)
                 step = glm.normalize(to_player) * speed * dt
-                new = world.collide(self.pos + step, 0.45)
+                new = self.pos + step if getattr(world, "ghosts_pass", False) else world.collide(self.pos + step, 0.45)
                 self.pos = glm.vec3(new.x, world.walk_height(new.x, new.z), new.z)
         else:
             mode, self.timer = "hidden", float(rng.uniform(4, 9))

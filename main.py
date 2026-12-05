@@ -34,6 +34,7 @@ from glutils import Shader, create_window
 from hud import HUD
 from icons import MapIcons
 import mere
+import keep
 from levels import ENDING, INTRO, LEVELS, TITLE
 from particles import ParticleSystem
 from postfx import PostFX
@@ -173,7 +174,12 @@ class Game:
         self.level_index = index
         self.cfg = cfg = LEVELS[index]
         print(f"Building {cfg['name']} - {cfg['subtitle']}...")
-        self.world = RideWorld(cfg, self.tex) if cfg.get("layout") == "ride" else World(cfg, self.tex)
+        if cfg.get("layout") == "ride":
+            self.world = RideWorld(cfg, self.tex)
+        elif cfg.get("layout") == "keep":
+            self.world = keep.KeepWorld(cfg, self.tex)          # Chapter III: inside the castle
+        else:
+            self.world = World(cfg, self.tex)
         w = self.world
         self.player = Player(glm.vec3(w.spawn.x, w.walk_height(w.spawn.x, w.spawn.z), w.spawn.z))
         self.player.world = w
@@ -207,7 +213,8 @@ class Game:
         self.flame_flee_time = {}
         self.flame_target = {}
         c = w.castle_center
-        self.dragons = [Dragon(c, 70, 25, 14, 0.0, 1.0), Dragon(c, 95, 40, -11, 2.5, 0.8)]
+        self.dragons = [] if cfg.get("layout") == "keep" else \
+            [Dragon(c, 70, 25, 14, 0.0, 1.0), Dragon(c, 95, 40, -11, 2.5, 0.8)]
         self.particles = ParticleSystem(self.rng)
         self.particles.set_fireflies(cfg["fireflies"], cfg["firefly_color"], self.player.pos, w)
         self.keys_found = 0
@@ -215,6 +222,8 @@ class Game:
         self.scares = Scares(self)
         # Chapter II: three seals found by the greater spirit's riddles (mere.py)
         self.mere = mere.Seals(self) if cfg.get("layout") == "frozen_mere" else None
+        self.keep = keep.KeepGame(self) if cfg.get("layout") == "keep" else None
+        self.ending_title, self.ending_text = "The curse is broken.", ENDING
         self.fog_mult, self.frost, self.blobs, self.caption = 1.0, 0.0, [], None
         self.caption_total = 7.0
         self.camera.fov = 60.0
@@ -478,7 +487,11 @@ class Game:
                 self.beam_enabled = not self.beam_enabled
                 self.say("Volumetric beam " + ("ON" if self.beam_enabled else "OFF"))
             elif key == glfw.KEY_T and getattr(self, "mere", None) is not None:
-                self.mere.repeat_riddle()           # "say it again" (later: hold T to TALK to the spirit)
+                self.mere.repeat_riddle()
+            elif key == glfw.KEY_T and getattr(self, "keep", None) is not None:
+                self.keep.repeat_riddle()
+            elif key in (glfw.KEY_1, glfw.KEY_2) and getattr(self, "keep", None) is not None:
+                self.keep.choose(1 if key == glfw.KEY_1 else 2)           # "say it again" (later: hold T to TALK to the spirit)
             elif key == glfw.KEY_E:
                 note = self.nearby_note()
                 if note is not None:
@@ -704,7 +717,8 @@ class Game:
             if glm.length(glm.vec3(self.player.pos.x - w0.spawn.x, 0, self.player.pos.z - w0.spawn.z)) > 5.0:
                 self.player.pos = glm.vec3(w0.spawn.x, w0.walk_height(w0.spawn.x, w0.spawn.z), w0.spawn.z)
         self.update_fog_surge(dt)
-        self.scares.update(dt)
+        if self.keep is None:                           # (the scripted scares are for the woods)
+            self.scares.update(dt)
 
         self.level_time += dt
         win, p, w, cam = self.window, self.player, self.world, self.camera
@@ -757,6 +771,10 @@ class Game:
         if self.mere is not None:
             holding = (not self.selftest) and self.key_down(glfw.KEY_E)
             self.mere.update(dt, holding)
+        if self.keep is not None:
+            self.keep.update(dt)
+            if self.state != "play":
+                return
         if w.gate_unlocked:
             w.gate_open = min(1.0, w.gate_open + dt * 0.35)
             g = w.gate
@@ -915,6 +933,15 @@ class Game:
             elif name == "candle":
                 f = 1.0 + 0.25 * math.sin(t * 13 + p.x) * math.sin(t * 5.3)
                 lights.append((p, (1.6 * f, 0.9 * f, 0.35 * f), 5.0))
+            elif name == "spirit":                       # Chapter III: the greater spirit's pale light
+                f = 0.8 + 0.25 * math.sin(t * 1.1)
+                lights.append((p, (0.75 * f, 1.0 * f, 0.8 * f), 16.0))
+            elif name == "chandelier":                   # Chapter III: the throne hall's candles
+                f = 1.0 + 0.12 * math.sin(t * 9 + p.x) * math.sin(t * 3.1)
+                lights.append((p, (1.7 * f, 1.0 * f, 0.4 * f), 14.0))
+            elif name == "walltorch":                    # Chapter III: torches on the keep's walls
+                f = 1.0 + 0.2 * math.sin(t * 11.0 + p.x) * math.sin(t * 4.3 + p.z) + 0.07 * math.sin(t * 27 + p.z)
+                lights.append((p, (2.0 * f, 0.95 * f, 0.3 * f), 9.0))
             elif name == "fire":
                 f = 1.0 + 0.22 * math.sin(t * 9.0) * math.sin(t * 3.3 + 1.0) + 0.1 * math.sin(t * 23)
                 lights.append((p, (2.6 * f, 1.25 * f, 0.45 * f), 15.0))
@@ -1028,6 +1055,8 @@ class Game:
             self.draw(self.meshes["sphere"], m, "white", (0, 0, 0), (1.1, 1.6, 2.4))
         if self.mere is not None and not minimap:
             self.mere.draw()
+        if self.keep is not None and not minimap:
+            self.keep.draw()
         if not minimap:                          # far too small to see on the map
             self.draw_props(w.props)
         if not minimap:
@@ -1093,9 +1122,11 @@ class Game:
 
         def add_parts(parts, skip_near=0.0):
             for pt in parts:
-                if not isinstance(pt.mesh, str):                  # a cloth (world-space vertices)
-                    if pt.alpha > 0.5:
-                        out.append((pt.mesh, IDENTITY, pt.texture, 0.0, 0.0, (1, 1), lp, 4.0))
+                if not isinstance(pt.mesh, str):                  # a cloth or an imported model's part
+                    c = glm.vec3(pt.matrix[3])
+                    if pt.alpha > 0.5 and (pt.matrix == IDENTITY or glm.length(c - lp) > skip_near + 0.6):
+                        out.append((pt.mesh, pt.matrix, pt.texture, 0.0, 0.0, (1, 1),
+                                    lp if pt.matrix == IDENTITY else c, 4.0))
                     continue
                 d = glm.length(glm.vec3(pt.matrix[3]) - lp)
                 if skip_near < d < far + 1.5 and pt.alpha > 0.5:
@@ -1301,6 +1332,10 @@ class Game:
                     halos.append((tuple(p), 1.5, (1.0, 0.55, 0.18, 0.45 * b)))
             elif name == "candle":
                 halos.append((tuple(p), 0.7 + 0.05 * math.sin(t * 13), (1.0, 0.65, 0.3, 0.55)))
+            elif name == "spirit":
+                halos.append((tuple(p), 3.2 + 0.4 * math.sin(t * 1.1), (0.7, 0.95, 0.75, 0.35)))
+            elif name == "walltorch":
+                halos.append((tuple(p), 0.9 + 0.08 * math.sin(t * 13 + p.x), (1.0, 0.5, 0.12, 0.4)))
             elif name == "fire":
                 halos.append((tuple(p), 2.6 + 0.2 * math.sin(t * 9), (1.0, 0.55, 0.2, 0.4)))
             elif name == "torch":
@@ -1548,6 +1583,10 @@ class Game:
                     bw2 = 260 * sc
                     h.rect(W / 2 - bw2 / 2, H * 0.28 - 18 * sc, bw2, 6 * sc, (0.05, 0.08, 0.12, 0.7))
                     h.rect(W / 2 - bw2 / 2, H * 0.28 - 18 * sc, bw2 * min(1.0, f), 6 * sc, (0.55, 0.8, 1.0, 0.95))
+            if s == "play" and self.keep is not None and self.keep.waiting_for_choice():
+                h.rect(0, H * 0.12, W, H * 0.2, (0, 0, 0, 0.55))
+                h.text(keep.CHOICE_TEXT, W / 2, H * 0.17, 22, (0.9, 0.95, 0.85, 1), kind="note", anchor="center",
+                       wrap=80, align="center")
             if s == "play" and self.nearby_note() is not None:
                 h.text("Press  E  to read", W / 2, H * 0.28, 20, (1, 0.95, 0.8, 0.95), anchor="center")
             if getattr(self, "frost", 0) > 0.01:                     # cold creeping in from the edges
@@ -1637,9 +1676,9 @@ class Game:
 
         elif s == "ending":
             h.rect(0, 0, W, H, (0, 0, 0, 0.85))
-            h.text("The curse is broken.", W / 2, H * 0.72, 60, (0.7, 0.85, 1.0, 1), kind="title", anchor="center")
-            h.text(ENDING, W / 2, H * 0.42, 21, (0.9, 0.88, 0.82, 1), kind="note", anchor="center",
-                   wrap=60, align="center")
+            h.text(self.ending_title, W / 2, H * 0.72, 54, (0.85, 0.8, 0.7, 1), kind="title", anchor="center")
+            h.text(self.ending_text, W / 2, H * 0.36, 20, (0.9, 0.88, 0.82, 1), kind="note", anchor="center",
+                   wrap=64, align="center")
             t = self.end_time
             h.text(f"Total time {int(t // 60)}:{int(t % 60):02d}",
                    W / 2, H * 0.28, 17, (0.75, 0.75, 0.75, 1), anchor="center")

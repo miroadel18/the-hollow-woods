@@ -21,11 +21,23 @@ They are loaded from `assets/` by `models.py` (textures resized to 1024 x 1024).
 | oil lantern (the wraith's lantern) | minhnguyen2k | CC BY 4.0 | https://sketchfab.com/3d-models/oil-lantern-5982d309266d4654a01e01debe54d842 |
 | Ghostly Reaper (the Harvesters) | SkellyCooks | CC BY 4.0 | https://sketchfab.com/3d-models/ghostly-reaper-d5b4e79acd684d52a1f3303edf22039b |
 | Death Star Asuirila Shadow Wraith (the player's wraith) | patromes | CC BY 4.0 | https://sketchfab.com/3d-models/death-star-asuirila-shadow-wraith-622cf16de38f4bc3afbf5c83870f96df |
+| Medieval Underground Dungeon - Modular Asset Kit (Chapter III) | Andrew Jepson | CC BY 4.0 | https://sketchfab.com/3d-models/medieval-underground-dungeon-modular-asset-kit-4cf57713a01a443b988f5a9ef5c1eda0 |
+| Dungeon Gateway (Chapter III) | josevega | CC BY 4.0 | https://sketchfab.com/3d-models/dungeon-gateway-5a58a8821a5b47cda2710a8fe39751f7 |
+| Castle Dungeon (Chapter III) | lumoize | CC BY 4.0 | https://sketchfab.com/3d-models/castle-dungeon-8ebe42e0151a4403aabc429025f5f998 |
+| Candles Asset Pack (Chapter III) | Em Marshall | CC BY 4.0 | https://sketchfab.com/3d-models/candles-asset-pack-56a68205dae649a388c6e3ba04145a9e |
+| Demon King Throne – Dark Fantasy Gothic Chair (Chapter III) | UNREAL JOELAB | CC BY 4.0 | https://sketchfab.com/3d-models/demon-king-throne-dark-fantasy-gothic-chair-83ccfc1c656644278655b113f4083700 |
+| Stone Altar (Chapter III) | TheoClarke | CC BY 4.0 | https://sketchfab.com/3d-models/stone-altar-3d4f2edb18e4424cabb41b60aa160cb5 |
+| A model of Queen Jadwiga's sarcophagus (Chapter III) | Virtual Museums of Małopolska | CC0 | https://sketchfab.com/3d-models/a-model-of-queen-jadwigas-sarcophagus-25391e3700c144d29649103d222c7efc |
+| Medieval Chandelier (Chapter III) | Kevin.Popescu | CC BY 4.0 | https://sketchfab.com/3d-models/medieval-chandelier-dd8b8bd637b5420badb323d5ec82a948 |
+| Broken Coffin (Chapter III) | DivyeSh PanchAl | CC BY 4.0 | https://sketchfab.com/3d-models/broken-coffin-715fd5c8503b4a0e8106168535c186ff |
+| Medieval Brazier (Chapter III) | Sky_Hunter | CC BY 4.0 | https://sketchfab.com/3d-models/medieval-brazier-cff29e533e3a4298a5d112cf7bb2558c |
+| Victorian Framed Painting - PBR Game Ready (Chapter III) | Matthew Collings | CC BY 4.0 | https://sketchfab.com/3d-models/victorian-framed-painting-pbr-game-ready-b2895c1c3b42401a949deac049e0051d |
+| Cobwebs Asset Pack (Chapter III) | Em Marshall | CC BY 4.0 | https://sketchfab.com/3d-models/cobwebs-asset-pack-2dd4798676d84bc7af5d2a8f5834563a |
 
 Licences: CC BY 4.0 - https://creativecommons.org/licenses/by/4.0/ ,
 CC BY-NC 4.0 - https://creativecommons.org/licenses/by-nc/4.0/
 
-Made for this project in Blender with scripts (tools/blender/): the dragon, the castle's mountain,
+Made for this project in Blender with scripts (tools/blender/): the kit pieces split from the dungeon kit (kit_pieces.py), the dragon, the castle's mountain,
 the two ghosts (the white lady, the reaper).
 
 Textures: Poly Haven (https://polyhaven.com), CC0 - forest ground, pine bark, rock face, medieval

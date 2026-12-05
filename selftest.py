@@ -11,6 +11,8 @@ import time
 import glfw
 import glm
 
+import keep
+
 from glutils import create_window
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "screenshots")
@@ -160,29 +162,61 @@ def main():
     assert game.flames_taken == 3 and w.gate_unlocked, "breaking the three seals must open the gate"
     print("  seals broken, gate open")
 
-    # ---- chapter III: graveyard, cabin, Adam ----------------------------------
+    # ---- chapter III: Blackmere Keep (keep.py) ---------------------------------
     game.load_level(3)
     game.state = "play"
     game.fade = 0
+    frames(1)
     for cr in game.creatures:
         cr.active = False
         cr.pos = glm.vec3(0, -50, 0)
-    w = game.world
-    cab = w.cabin
-    stand(cab.x - 6, cab.z - 10)
-    look_at(cab, 0.0)
+    w, k = game.world, game.keep
+
+    def stand_cell(r, c, yaw, pitch=-0.05):
+        q = w.centre(r, c)
+        game.player.pos = glm.vec3(q.x, 0, q.z)
+        game.camera.yaw, game.camera.pitch = yaw, pitch
+        frames(12)
+        game.camera.yaw = yaw
+
+    stand_cell(23, 4, 0.0)
+    shot("15_keep_gate_hall")
+    stand_cell(19, 4, 0.0)
+    shot("16_keep_throne_hall")
+    # the walls must hold: walking into rock leaves you on the floor
+    q = w.centre(19, 2)
+    out = w.collide(glm.vec3(q.x - 3.0, 0, q.z), 0.3)
+    assert w.room_at(out.x, out.z) is not None, "the keep's walls must stop the wraith"
+    # the bars before the heart hold until both flames are taken
+    a, b = keep.HEART_DOOR
+    before = w.collide(w.centre(*a) + glm.vec3(0, 0, 1.9), 0.3)          # a step towards the bars
+    assert before.z < w.centre(*a).z + 1.5, "the heart must be barred at first"
+    for n in ("elinor", "wren"):
+        f = k.flames[n]
+        game.player.pos = glm.vec3(f.x + 0.5, 0, f.z)
+        frames(3)
+    assert len(k.taken) == 2 and w.gate_unlocked, "taking both flames must open the way to the heart"
+    stand_cell(12, 17, -1.6)
+    shot("17_keep_dungeon")
+    stand_cell(7, 6, -1.57)
+    shot("18_keep_tunnels")
+    frames(80)
+    # the finale: reach the altar, wait for the spirit's words, choose
+    hc = w.heart_centre
+    game.player.pos = glm.vec3(hc.x, 0, hc.z - 4.0)
+    game.camera.yaw, game.camera.pitch = 0.0, 0.0
     frames(10)
-    shot("15_cabin")
-    g = w.gate
-    w.gate_unlocked = True
-    stand(g.x - 3, g.z - 12)
-    look_at(g, 0.02)
-    frames(100)
-    shot("16_graveyard_gate_adam")
-    stand(g.x, g.z + 2)
+    assert k.finale is not None, "reaching the altar must start the finale"
+    shot("19_keep_heart")
+    k.queue = []
+    game.caption = None
     frames(2)
+    shot("20_keep_choice")
+    k.choose(1)
+    assert game.state == "ending"
+    game.fade = 0
     frames(3)
-    shot("17_ending")
+    shot("21_ending")
     glfw.terminate()
     print("selftest done ->", OUT)
 
