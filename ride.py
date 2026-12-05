@@ -27,7 +27,7 @@ import numpy as np
 
 import meshes as M
 import models
-from characters import Part, Dragon
+from characters import Part, Dragon, Wraith
 from world import World, T, UP
 
 IDENTITY = glm.mat4(1.0)
@@ -52,10 +52,37 @@ NARRATION = [   # the greater spirit tells its story (old English: it is very ol
     (90, "Hearken, then. This line once bore the living up unto the castle of Blackmere."),
     (165, "There, in the mist - the old keep. A lord dwelt there who would not die."),
     (265, "He chained me, the spirit of this wood, and fed upon the souls of all who perished here."),
-    (345, "Dost thou see her? 'Tis his lady, Elinor. She sought to free me. Look not into her eyes."),
+    (345, "Dost thou see her? 'Tis Wren, his daughter. She waited for him, every night. Look not into her eyes."),
     (440, "This bridge remembereth every weight it bore. It shall not hold thine for long."),
     (560, "We draw near. Soon shalt thou answer me, and I shall hear thee."),
 ]
+
+
+def fire(ps, rng, tip, vel, dt, power=1.0):
+    """A torch FLAME made of particles in LAYERS, like a real one:
+         core  - small, hot yellow, short-lived, right at the wick
+         body  - amber, rises and shrinks
+         tips  - deep red-orange tongues that break off and flicker away
+         smoke - a thin dark trail above; and now and then a spark
+    The wind of the ride (vel) bends it all backwards."""
+    wind = vel * 0.55
+    n = int(dt * 55 * power + rng.random())
+    if n:
+        ps.emit(tip, n, (0.03, 0.015, 0.03), wind * 0.3 + glm.vec3(0, 0.6, 0), (0.08, 0.15, 0.08),
+                (1.0, 0.62, 0.2, 0.45), 0.2, 0.06 * (0.6 + 0.4 * power))                        # core
+    n = int(dt * 70 * power + rng.random())
+    if n:
+        ps.emit(tip + glm.vec3(0, 0.05, 0), n, (0.05, 0.03, 0.05), wind * 0.7 + glm.vec3(0, 1.1, 0), (0.18, 0.3, 0.18),
+                (1.0, 0.42 + 0.1 * rng.random(), 0.07, 0.38), 0.36, 0.1 * (0.6 + 0.4 * power))     # body
+    if rng.random() < dt * 30 * power:
+        ps.emit(tip + glm.vec3(0, 0.14, 0), 1, (0.05, 0.03, 0.05), wind + glm.vec3(0, 1.6, 0), (0.3, 0.3, 0.3),
+                (0.95, 0.28, 0.05, 0.45), 0.3, 0.07)                                             # tips
+    if rng.random() < dt * 9:
+        ps.emit(tip + glm.vec3(0, 0.35, 0), 1, (0.05, 0.05, 0.05), wind * 0.9 + glm.vec3(0, 0.9, 0), (0.2, 0.2, 0.2),
+                (0.16, 0.14, 0.13, 0.3), 1.4, 0.18, additive=False)                              # smoke
+    if rng.random() < dt * 3:
+        ps.emit(tip, 1, (0.04, 0.04, 0.04), wind * 0.6 + glm.vec3(0, 2.2, 0), (0.7, 0.6, 0.7),
+                (1.0, 0.6, 0.2, 1.0), 1.2, 0.02)                                                 # a spark
 
 
 def smooth(x):
@@ -156,6 +183,7 @@ class RideWorld(World):
         self._build_bridges()
         self._build_stations()
         self._build_set_pieces()
+        self._clear_the_line()
         self._build_backdrop()
         self._finish()
 
@@ -259,7 +287,7 @@ class RideWorld(World):
             while s < s1:
                 m = self.frame(s)
                 o = self.outward(s)
-                q = glm.vec3(m * glm.vec4(o * float(rng.uniform(9.0, 12.0)), -6.0, 0, 1))
+                q = glm.vec3(m * glm.vec4(o * float(rng.uniform(13.0, 16.0)), -6.0, 0, 1))    # well clear of the line
                 self.prop("cliff_game", q, float(rng.uniform(0, 6.28)), float(rng.uniform(0.45, 0.7)),
                           tint=(0.75, 0.75, 0.78))
                 s += float(rng.uniform(14, 20))
@@ -269,7 +297,7 @@ class RideWorld(World):
                 m = self.frame(s)
                 o = self.outward(s)
                 q = glm.vec3(m * glm.vec4(o * 3.1, 0.0, 0, 1))
-                yaw = self.track.yaw(s) + (math.pi / 2 if o > 0 else -math.pi / 2)
+                yaw = self.track.yaw(s) + (-math.pi / 2 if o > 0 else math.pi / 2)     # the lamp hangs over the line
                 self.prop("lamp post", q, yaw, 1.0, height=3.4, tint=(0.8, 0.75, 0.7))
                 self.point_lights.append(("lamp", glm.vec3(m * glm.vec4(o * 2.4, 3.05, 0, 1))))
                 s += 38.0
@@ -348,6 +376,26 @@ class RideWorld(World):
             del piece["geos"]
 
 
+    def _clear_the_line(self):
+        """No rock may stand ON the line: any cliff whose footprint reaches the track is
+        pushed straight away from it (so the cart never rides 'through a mountain')."""
+        tr = self.track
+        pts = np.array([[tr.pos(s).x, tr.pos(s).z] for s in np.arange(0, tr.length, 1.0)])
+        for p in self.props:
+            if p.model.name not in ("cliff_game", "gothic_tower_game"):
+                continue
+            r = max(p.model.size.x, p.model.size.z) * 0.5 * p.scale
+            for _ in range(6):
+                d = np.hypot(pts[:, 0] - p.centre.x, pts[:, 1] - p.centre.z)
+                i = int(np.argmin(d))
+                if d[i] >= r + 4.0:
+                    break
+                away = glm.vec3(p.centre.x - pts[i, 0], 0, p.centre.z - pts[i, 1])
+                away = glm.normalize(away) if glm.length(away) > 1e-3 else glm.vec3(1, 0, 0)
+                shift = away * (r + 4.0 - d[i] + 0.5)
+                p.matrix = glm.translate(glm.mat4(1.0), shift) * p.matrix
+                p.centre += shift
+
     def _build_set_pieces(self):
         """Gothic towers on the rock spurs and the far castle in the fog (story)."""
         tr, rng = self.track, self.rng
@@ -355,6 +403,8 @@ class RideWorld(World):
         for s_at, side, dist, h in ((tr.length * 0.36, -1, 26, 26), (tr.length * 0.16, 1, 38, 22),
                                     (tr.length * 0.74, -1, 34, 30)):
             m = self.frame(s_at)
+            rock = models.get("cliff_game", self.tex["white"])
+            dist = max(dist, max(rock.size.x, rock.size.z) * 0.5 + 8.0)          # the rock stays off the line
             q = glm.vec3(m * glm.vec4(side * self.outward(s_at) * dist, -14.0, 0, 1))
             self.prop("cliff_game", glm.vec3(q.x, q.y - 30.0, q.z), float(rng.uniform(0, 6.28)), 1.0,
                       tint=(0.55, 0.55, 0.58), fog_scale=0.6)                              # the rock it stands on
@@ -370,7 +420,7 @@ class RideWorld(World):
         self.prop("cliff_game", glm.vec3(q.x, q.y - 95.0, q.z), 0.4, 2.6, tint=(0.5, 0.5, 0.54), fog_scale=0.28)
         self.prop("cliff_game", glm.vec3(q.x + 6, q.y - 40.0, q.z - 4), 2.2, 2.2, tint=(0.5, 0.5, 0.54), fog_scale=0.28)
         self.prop("fantastic_castle_game", glm.vec3(q.x, q.y + 46.0, q.z), float(rng.uniform(0, 6.28)), 1.0,
-                  height=58.0, tint=(0.38, 0.38, 0.44), fog_scale=0.28)
+                  height=80.0, tint=(0.34, 0.34, 0.4), fog_scale=0.16)
 
 
 # ======================================================================
@@ -490,17 +540,14 @@ class Ride:
             else:                                                         # over the drop, on the gorge side
                 q = glm.vec3(m * glm.vec4(-o * float(rng.uniform(5, 10)), float(rng.uniform(-0.5, 2.0)), 0, 1))
             if abs(s - self.spirit_s) > 25:
-                kind = "lady" if rng.random() < 0.55 else "daughter"
+                kind = "daughter"
                 self.ghosts.append(StoryGhost(kind, q, float(rng.uniform(0, 6.28)), float(rng.uniform(1.0, 1.25)),
                                               drifter=rng.random() < 0.3))
             s += float(rng.uniform(32, 48))
         sp = tr.pos(self.spirit_s)
-        self.spirit = StoryGhost("lady", sp + glm.vec3(0, 1.3, 0), tr.yaw(self.spirit_s) + math.pi, 1.6)   # floating over the rails
+        self.spirit = StoryGhost("daughter", sp + glm.vec3(0, 0.6, 0), tr.yaw(self.spirit_s) + math.pi, 1.3)   # Wren, over the rails
         self.spirit_hit = False
         self.ghosts.append(self.spirit)
-        if StoryGhost.LADY is None:
-            get = lambda n: models.get("ghost_lady_" + n, game.tex["white"], keep_origin=True).parts[0][0]
-            StoryGhost.LADY = {"body": get("body"), "arm": get("arm")}
         cart = models.get("rail_cart_game", game.tex["white"])
         self.cart_k = 1.25                                                 # bigger, to fit the tall wraith
         self.cart_scale = 2.55 * self.cart_k / cart.size.z                # 3.2 m long
@@ -521,7 +568,7 @@ class Ride:
         p = tr.pos(self.s)
         f = tr.fwd(self.s)
         pitch = math.asin(max(-1.0, min(1.0, f.y)))
-        m = glm.rotate(T(p.x, p.y + 0.12 + self.bump, p.z), tr.yaw(self.s), UP)
+        m = glm.rotate(T(p.x, p.y - 0.17 + self.bump, p.z), tr.yaw(self.s), UP)      # wheels ON the rails
         m = glm.rotate(m, -pitch + self.pitch_k, X)
         m = T(self.sway, 0, 0, m)
         return glm.rotate(m, self.lean, Z)
@@ -566,8 +613,8 @@ class Ride:
                 self.s = tr.length - 3.4
                 self.crashed = 0.0
                 self.speed = 0.0
-                self.pitch_v += 1.6                                       # thrown forward
-                self.bump_v += 1.2
+                self.pitch_v += 0.6                                       # it rocks forward against the stop
+                self.bump_v += 0.12
                 g.sound("hit", 1.0)
                 g.sound("gate", 0.9)
                 g.hit_flash = 1.0
@@ -613,7 +660,7 @@ class Ride:
             g.camera.mouse(g.mouse_dx, g.mouse_dy)
         g.mouse_dx = g.mouse_dy = 0.0
         p.update(dt, 0, 0, False, yaw, g.camera.pitch, self.world)      # the wraith faces the way you ride
-        p.pos = glm.vec3(glm.scale(m, glm.vec3(self.cart_k)) * glm.vec4(0.0, 0.32, -0.25, 1))
+        p.pos = glm.vec3(glm.scale(m, glm.vec3(self.cart_k)) * glm.vec4(0.0, 0.32, 0.0, 1))
         self.world.deck_y = p.pos.y
         # camera SHOTS: the view turns by itself to show what matters (you can still look)
         for s0, s1, look_at, weight, mode in self.shots:
@@ -636,16 +683,13 @@ class Ride:
         self.bars += ((0.0 if self.crashed is not None and self.crashed > 1.5 else 1.0) - self.bars) * min(1.0, dt * 0.8)
 
         # ---- the torch on the cart -------------------------------------------
-        self.torch = glm.vec3(glm.scale(m, glm.vec3(self.cart_k)) * glm.vec4(-0.55, 2.25, 1.05, 1))
-        n = int(dt * 70 * self.torch_power + rng.random())
-        if n:
-            g.particles.emit(self.torch, n, (0.06, 0.03, 0.06), vel * 0.75 + glm.vec3(0, 1.3, 0), (0.25, 0.4, 0.25),
-                             (1.0, 0.38 + 0.18 * rng.random(), 0.06, 0.5), 0.4, 0.13 * (0.5 + 0.5 * self.torch_power))
-        if rng.random() < dt * 6:
-            g.particles.emit(self.torch, 1, (0.05, 0.05, 0.05), vel * 0.6 + glm.vec3(0, 2.0, 0), (0.6, 0.6, 0.6),
-                             (1.0, 0.6, 0.2, 1.0), 1.5, 0.025)
+        mk = glm.scale(m, glm.vec3(self.cart_k))
+        self.torches = [glm.vec3(mk * glm.vec4(sx * 0.68, 1.92, 0.15, 1)) for sx in (-1, 1)]
+        self.torch = (self.torches[0] + self.torches[1]) * 0.5
+        for tip in self.torches:
+            fire(g.particles, rng, tip, vel, dt, self.torch_power)
         lights = [l for l in self.world.point_lights if l[0] != "torch"]
-        lights.append(("torch", self.torch))
+        lights.append(("torch", self.torch + glm.vec3(0, 0.2, 0)))
         self.world.point_lights = lights
 
         # ---- the ghosts ---------------------------------------------------------
@@ -748,12 +792,23 @@ class Ride:
         cm = glm.scale(m, glm.vec3(self.cart_scale))
         m = glm.scale(m, glm.vec3(self.cart_k))                           # the torch pole grows with the cart
         out = [Part(mesh, cm, "metal", (0.5, 0.4, 0.34)) for mesh, mat in self.cart_model.parts]   # rusty iron
-        pole = glm.scale(T(-0.55, 0.6, 1.05, m), glm.vec3(0.05, 1.5, 0.05))
-        out.append(Part("cyl", pole, "metal", (0.3, 0.28, 0.27)))
-        out.append(Part("cyl", glm.scale(T(-0.55, 2.08, 1.05, m), glm.vec3(0.32, 0.15, 0.32)), "metal", (0.3, 0.28, 0.27)))
         k = self.torch_power
-        out.append(Part("sphere", glm.scale(T(-0.55, 2.28, 1.05, m), glm.vec3(0.2, 0.3, 0.2) * (0.6 + 0.4 * k)),
-                        "white", (0, 0, 0), (2.2 * k, 0.75 * k, 0.12 * k)))     # an ORANGE flame core (blue = soul flames only)
+        t = self.time
+        for sx in (-1, 1):                                   # two short torches, on the left and right sides
+            out.append(Part("cyl", glm.scale(T(sx * 0.68, 1.15, 0.15, m), glm.vec3(0.05, 0.62, 0.05)), "metal", (0.3, 0.28, 0.27)))
+            out.append(Part("cyl", glm.scale(T(sx * 0.68, 1.74, 0.15, m), glm.vec3(0.2, 0.13, 0.2)), "metal", (0.3, 0.28, 0.27)))
+            fl = 1.0 + 0.12 * math.sin(t * 17 + sx) + 0.06 * math.sin(t * 31 + sx)
+            out.append(Part("sphere", glm.scale(T(sx * 0.68, 1.9, 0.15, m), glm.vec3(0.09, 0.16 * fl, 0.09) * (0.6 + 0.4 * k)),
+                            "white", (0, 0, 0), (1.5 * k, 0.6 * k, 0.1 * k)))   # amber core (blue = soul flames only)
+        # the LOST: two shadows ride with you, hunched in the cart's corners
+        cm2 = glm.scale(self.trailer_matrix(), glm.vec3(self.cart_k))
+        for sx, sz, ph in ((-0.25, 0.78, 0.0), (0.25, -0.78, 2.0)):
+            body = glm.rotate(T(sx, 0.3, sz, cm2), math.pi if sz > 0 else 0.0, UP)        # facing the wraith
+            body = glm.rotate(body, 0.2 + 0.05 * math.sin(t * 0.9 + ph), X)                 # bowed towards it
+            body = glm.scale(body, glm.vec3(0.62))
+            flow = (0.06, 1.55, (0.0, 0.05, -0.25))
+            for mesh, tex in Wraith.BODY:
+                out.append(Part(mesh, body, tex, (0.05, 0.05, 0.06), alpha=0.7, flow=flow))
         return out
 
     def falling_matrix(self, piece):

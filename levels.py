@@ -81,15 +81,15 @@ LEVELS = [
         snow=0.0,
         snowfall=0.55,
         castle_distance=295,        # the castle's mountain, where the line ends
-        fog_color=(0.33, 0.35, 0.39),
+        fog_color=(0.24, 0.26, 0.3),
         fog_density=0.05,           # very thick: the castle only shows when it thins
         fog_surge_chance=0.0,
         swoop=False,                # the ride decides when the dragon comes
         sky_visibility=0.5,
-        ambient=(0.25, 0.27, 0.31),
-        ambient_ground=(0.1, 0.1, 0.11),
-        moon_color=(0.24, 0.24, 0.27),
-        look=dict(saturation=0.34, contrast=1.15, exposure=0.92, grade=(0.95, 0.99, 1.06), grain=0.05,
+        ambient=(0.19, 0.2, 0.24),
+        ambient_ground=(0.08, 0.08, 0.09),
+        moon_color=(0.2, 0.2, 0.23),
+        look=dict(saturation=0.34, contrast=1.15, exposure=0.8, grade=(0.95, 0.99, 1.06), grain=0.05,
                   vignette=0.6),
         pine_trees=0, dead_trees=0, rocks=0, graves=0, cabin=False,
         keys=0, batteries=0, battery_drain=0.0,

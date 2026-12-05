@@ -739,6 +739,7 @@ class Game:
 
         before = glm.vec3(p.pos)
         p.update(dt, fwd, right, run, cam.yaw, cam.pitch, w)
+        cam.fov += ((60.0 + 9.0 * p.running) - cam.fov) * min(1.0, dt * 3.0)    # SPEED: the view widens
         self.check_stuck(dt, fwd, right, before)
         cam.update(dt, p, w)
         p.parts()                                       # also updates p.torch_tip
@@ -1719,6 +1720,11 @@ class Game:
 def run():
     window = create_window(1280, 720, "The Hollow Woods")
     game = Game(window)
+    if "--chapter" in sys.argv:                 # testing: python3 main.py --chapter 3  (0=I, 1=ride, 2=II, 3=III)
+        n = int(sys.argv[sys.argv.index("--chapter") + 1])
+        game.load_level(n)
+        game.state = "chapter"
+        game.fade = 1.0
     last = glfw.get_time()
     recent = []
     while not glfw.window_should_close(window):

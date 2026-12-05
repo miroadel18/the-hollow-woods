@@ -180,7 +180,7 @@ class Wraith(Character):
                  └─ hand ── LANTERN (hangs straight down, swings like a pendulum)
     """
     MODEL = "wraith_shadow"
-    SCALE = 1.3                          # the model is 2.05 m tall -> about 2.7 m
+    SCALE = 1.2                          # the model is 2.05 m tall -> about 2.5 m
     LIFT = 0.0                           # the hem's lowest rags just clear the ground
     VOID = (0.0, 1.82, 0.07, 0.11, 0.14, 0.08)   # the dark inside the hood (model space)
     HAND = (0.36, 0.7, 0.02)             # the hand the lantern hangs from (model space)
@@ -224,8 +224,8 @@ class Wraith(Character):
         # back (and up) by the speed - much more when running, and by the wind when riding
         wind = min(1.0, math.hypot(*self.air) * 0.08)
         drag = max(0.5 * mv + 0.8 * run, wind)
-        trail = (0.0, 0.04 * mv + 0.1 * run + 0.1 * wind, -(0.18 * mv + 0.3 * run + 0.4 * wind))
-        flow = (0.05 * (1.0 + 0.5 * mv + 1.1 * run + 1.0 * wind), 1.55, trail)
+        trail = (0.0, 0.04 * mv + 0.2 * run + 0.1 * wind, -(0.18 * mv + 0.55 * run + 0.4 * wind))
+        flow = (0.05 * (1.0 + 0.5 * mv + 1.8 * run + 1.0 * wind), 1.55, trail)
         for mesh, tex in self.BODY:
             out.append(Part(mesh, m, tex, self.TINT, flow=flow))
         vx, vy, vz, sx, sy, sz = self.VOID
@@ -265,7 +265,7 @@ class Wraith(Character):
 
 
 class Player(Wraith):
-    WALK, RUN = 5.2, 9.0           # metres per second
+    WALK, RUN = 5.2, 11.0          # metres per second
 
     def __init__(self, pos):
         super().__init__(pos)
@@ -419,7 +419,7 @@ class Creature:
         else:
             self.burn = max(0.0, self.burn - dt * 0.5)
 
-    CHASE_SPEED = 7.4            # faster than walking (5.2), slower than running (9.0): RUN
+    CHASE_SPEED = 8.0            # faster than walking (5.2), slower than running (11.0): RUN
 
     def _chaser(self, dt, mode, player, world, rng, lit, dist, to_player):
         """A CHASER: it appears FAR away where you can see it, stares... then flies straight
