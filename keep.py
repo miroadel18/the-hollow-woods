@@ -112,6 +112,27 @@ ENDINGS = {
 
 
 # ======================================================================
+def add_kit(world, name, matrix, minimap=True, tint=(0.85, 0.8, 0.76)):
+    """Add a copy of kit piece 'name' (assets/kit/<name>) to a world's merged scenery:
+    one material per part of the piece, registered on first use."""
+    if "MATERIALS" not in world.__dict__:
+        world.MATERIALS = dict(type(world).MATERIALS)       # never change the shared class table
+    model = models.get("kit/" + name, world.tex["white"], keep_origin=True)
+    for k, (mesh, mat) in enumerate(model.parts):
+        key = f"kit_{name}_{k}"
+        if key not in world.MATERIALS:
+            world.tex[key] = mat.albedo
+            world.MATERIALS[key] = (key, tint, 0.12, 16, {} if minimap else {"on_minimap": False})
+    for k, (v, i) in enumerate(model.geometry):
+        world.add(f"kit_{name}_{k}", M.transform((v, i), matrix))
+
+
+def yaw_for(u):
+    """Yaw that turns a kit piece's local +x towards direction u (x, z)."""
+    return math.atan2(-u[1], u[0])
+
+
+# ======================================================================
 class KeepWorld(World):
     MATERIALS = dict(World.MATERIALS)
     MATERIALS["ceiling"] = ("bricks", (0.25, 0.23, 0.22), 0.05, 8, {"on_minimap": False})
@@ -141,7 +162,6 @@ class KeepWorld(World):
         self.spawn = self.centre(g[-1][0], (g[0][1] + g[-1][1]) // 2)
         a, b = HEART_DOOR
         self.gate = (self.centre(*a) + self.centre(*b)) * 0.5      # the barred doorway into the heart
-        self._kit = {}
         self._build_shell()
         self._build_rooms()
         self._finish()
@@ -160,17 +180,7 @@ class KeepWorld(World):
 
     # ---- placing kit pieces ---------------------------------------------------
     def _piece(self, name, matrix, minimap=True):
-        """Add a copy of kit piece 'name' to the merged scenery (one material per part)."""
-        model = self._kit.get(name)
-        if model is None:
-            model = self._kit[name] = models.get("kit/" + name, self.tex["white"], keep_origin=True)
-            for k, (mesh, mat) in enumerate(model.parts):
-                key = f"kit_{name}_{k}"
-                self.tex[key] = mat.albedo
-                extra = {} if minimap else {"on_minimap": False}
-                self.MATERIALS[key] = (key, (0.85, 0.8, 0.76), 0.12, 16, extra)
-        for k, (v, i) in enumerate(model.geometry):
-            self.add(f"kit_{name}_{k}", M.transform((v, i), matrix))
+        add_kit(self, name, matrix, minimap)
 
     @staticmethod
     def _yaw_for(u):
@@ -381,7 +391,7 @@ class KeepWorld(World):
     def ground(self, x, z):
         return 0.0 * x
 
-    def walk_height(self, x, z):
+    def walk_height(self, x, z, y=None):
         return 0.0
 
     def in_water(self, x, z):

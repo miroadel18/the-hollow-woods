@@ -271,7 +271,13 @@ class World:
             self.add("snow_drift", self._mound(x, z, rx, rz, h, yaw, rings=10, segs=28))
             self.hills.append((x, z, rx, rz, h, math.cos(yaw), math.sin(yaw)))
 
-    def walk_height(self, x, z):
+    def walk_height(self, x, z, y=None):
+        """Standing height at (x, z).  y = where you are now: inside a building with
+        floors (self.floors) it decides whether you are upstairs, downstairs or on the stair."""
+        for f in getattr(self, "floors", ()):
+            h = f(x, z, y)
+            if h is not None:
+                return h
         h = self.ground(x, z) + float(self.hill_height(x, z))
         if self.water_level is not None:
             # frozen water: you float over the ICE; open water: you wade in it
@@ -1552,6 +1558,9 @@ class World:
         for xmin, xmax, zmin, zmax in self.boxes:
             blocked |= ((px[:, 0] > xmin - 0.2) & (px[:, 0] < xmax + 0.2) &
                         (pz[:, 0] > zmin - 0.2) & (pz[:, 0] < zmax + 0.2) & (py[:, 0] < 3.6))
+        for xmin, xmax, zmin, zmax, top in getattr(self, "tall_boxes", ()):     # tall walls (the tower)
+            blocked |= ((px[:, 0] > xmin - 0.2) & (px[:, 0] < xmax + 0.2) &
+                        (pz[:, 0] > zmin - 0.2) & (pz[:, 0] < zmax + 0.2) & (py[:, 0] < top))
         return blocked
 
     def collide(self, pos, radius):

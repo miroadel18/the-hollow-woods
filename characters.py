@@ -296,7 +296,7 @@ class Player(Wraith):
             wish = glm.normalize(wish)
             new = self.pos + wish * speed * dt
             new = world.collide(new, 0.3)
-            self.pos = glm.vec3(new.x, world.walk_height(new.x, new.z), new.z)
+            self.pos = glm.vec3(new.x, world.walk_height(new.x, new.z, self.pos.y), new.z)
             self.phase += dt * speed * 1.5                      # hover/bob rhythm
         old_mv = self.moving
         self.moving += ((1.0 if moving else 0.0) - self.moving) * min(1.0, dt * 8)
@@ -373,6 +373,28 @@ class Creature:
         mode = getattr(self, "mode", "hidden" if self.fade < 0.05 else "still")
         self.timer = getattr(self, "timer", 0.0) - dt
         self.just_appeared = False
+        self.hit_now = False
+
+        # THE SCYTHE: close enough, it winds up and swings (the whole figure rears back,
+        # then lunges and twists so the blade sweeps through you).  The hit lands at the strike.
+        self.swing_cool = getattr(self, "swing_cool", 0.0) - dt
+        if self.swing_t is None and mode not in ("hidden", "appear") and self.fade > 0.8 \
+                and dist < 3.2 and self.swing_cool <= 0:
+            self.swing_t = 0.0
+            self.swing_started = True
+        if self.swing_t is not None:
+            before = self.swing_t
+            self.swing_t += dt
+            if before < self.STRIKE <= self.swing_t:
+                self.hit_now = dist < 3.3                                  # the blade reaches you (or not)
+                if dist > 0.01:
+                    step = glm.normalize(to_player) * min(1.2, max(0.0, dist - 1.2))
+                    self.pos = glm.vec3(self.pos.x + step.x, self.pos.y, self.pos.z + step.z)
+            if self.swing_t >= self.SWING_TIME:
+                self.swing_t = None
+                self.swing_cool = 1.6
+            self.mode = mode
+            return
 
         # it does not WALK to you.  It is somewhere else, then suddenly it is THERE:
         #   hidden -> appear (fades in fast) -> still (stares) -> lunge (a sudden dash) -> still ...
@@ -419,6 +441,9 @@ class Creature:
         else:
             self.burn = max(0.0, self.burn - dt * 0.5)
 
+    SWING_TIME = 1.0             # wind-up 0.5 s, strike, recover
+    STRIKE = 0.55                # the moment the blade lands
+    swing_t = None
     CHASE_SPEED = 8.0            # faster than walking (5.2), slower than running (11.0): RUN
 
     def _chaser(self, dt, mode, player, world, rng, lit, dist, to_player):
@@ -542,6 +567,20 @@ class Creature:
         hover = 0.25 + 0.14 * math.sin(t * 1.2) + (0.35 if getattr(self, "mode", "") == "chase" else 0.0)
         root = R(T(IDENTITY, self.pos.x + j(1), self.pos.y + hover, self.pos.z + j(2)), self.yaw, Y)
         lean = 0.1 * hunting - 0.18 * (1.0 - hunting) + 0.04 * math.sin(t * 0.8)
+        twist = 0.0
+        if self.swing_t is not None:                                 # the SCYTHE swing
+            k = self.swing_t
+            if k < 0.5:                                              # wind-up: rear back, rise
+                a = k / 0.5
+                lean, twist, rise = -0.4 * a, -0.5 * a, 0.35 * a
+            elif k < 0.68:                                           # strike: lunge down, twist through
+                a = (k - 0.5) / 0.18
+                lean, twist, rise = -0.4 + 1.05 * a, -0.5 + 1.3 * a, 0.35 - 0.45 * a
+            else:                                                    # recover
+                a = (k - 0.68) / (self.SWING_TIME - 0.68)
+                lean, twist, rise = 0.65 * (1 - a), 0.8 * (1 - a), -0.1 * (1 - a)
+            root = T(root, 0, rise, 0)
+        root = R(root, twist, Y)
         body = S(R(R(root, lean, X), 0.04 * math.sin(t * 0.6), Z), 1.15, 1.15, 1.15)
         chase = 1.0 if getattr(self, "mode", "") == "chase" else 0.0
         flow = (0.05 + 0.04 * chase, 2.0, (0.0, 0.25 * chase, -0.7 * chase))   # the robe streams out behind it

@@ -102,8 +102,8 @@ LEVELS = [
     dict(
         name="Chapter II",
         subtitle="The Frozen Mere",
-        objective="Break the three seals. Listen to the greater spirit - its riddles never lie.",
-        hint="Hold  E  to break a seal.   T  hears the riddle again.",
+        objective="Find the three souls hidden in the mere. Listen to the greater spirit - its riddles never lie.",
+        hint="The souls are hidden INSIDE things.   T  hears the riddle again.",
         seed=23,
         layout="frozen_mere",       # mere.py: seven landmarks, three seals, the spirit's riddles
         frozen=True,                # the water is ICE: you float over it

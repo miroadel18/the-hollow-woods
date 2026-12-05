@@ -811,7 +811,11 @@ class Game:
                 if lit and self.rng.random() < dt * 30:      # it "burns" in the light
                     self.particles.emit(c.chest(), 1, (0.3, 0.8, 0.3), (0, 1.0, 0), (0.6, 0.6, 0.6),
                                         (1.0, 0.35, 0.15, 0.8), 0.8, 0.05)
-                if d < 1.6 and getattr(c, "from_fog", False) and c.respawning <= 0:
+                if getattr(c, "swing_started", False):          # it raises the scythe: a whoosh
+                    c.swing_started = False
+                    self.sound("swoosh", 0.8, c.chest())
+                struck = getattr(c, "hit_now", False)
+                if struck and getattr(c, "from_fog", False) and c.respawning <= 0:
                     # the fog ghost does not kill you: it tears away your lantern oil and vanishes
                     p.battery = max(0.0, p.battery - 35.0)
                     self.hit_flash = 1.0
@@ -822,7 +826,7 @@ class Game:
                     self.say("It tore at your lantern! Your oil spills into the dark...", 3.5)
                     self.sound("hit", 1.0)
                     self.sound("scream", 0.6, c.chest())
-                elif d < 1.6 and not getattr(c, "from_fog", False) and c.respawning <= 0:
+                elif struck and not getattr(c, "from_fog", False) and c.respawning <= 0:
                     if p.battery <= 0.0:                     # no light left to tear: it takes YOU
                         self.state = "caught"
                         self.sound("scream", 1.0)
@@ -838,7 +842,7 @@ class Game:
                             q = w.collide(p.pos + glm.normalize(away) * 1.8, 0.3)
                             p.pos = glm.vec3(q.x, w.walk_height(q.x, q.z), q.z)
                         c.respawning = float(self.rng.uniform(6, 10))
-                        self.say("It tore at you! Your oil spills into the dark..." if p.battery > 0
+                        self.say("Its scythe tore through you! Your oil spills into the dark..." if p.battery > 0
                                  else "Your lantern is empty. The next one will take you.", 3.5)
                         self.sound("hit", 1.0)
                         self.sound("scream", 0.7, c.chest())
@@ -1546,7 +1550,7 @@ class Game:
                         (1, 1, 1, 0.9) if got else (0.6, 0.6, 0.6, 0.3))
                 ix += 28 * sc
             if self.ride is None:
-                h.text("SEALS" if self.mere is not None else "SOUL FLAMES", ix + 8 * sc, H - pad - 60 * sc, 15, (0.7, 0.85, 1.0, 0.9))
+                h.text("SOUL FLAMES", ix + 8 * sc, H - pad - 60 * sc, 15, (0.7, 0.85, 1.0, 0.9))
             # lantern OIL (bottom left): a thin amber bar that dims and flickers red when low
             bw, bh = (220 if not film else 0) * sc, 12 * sc
             bx, by = pad, pad + 26 * sc
@@ -1577,13 +1581,14 @@ class Game:
                        (0.8, 0.8, 0.8, 0.7), anchor="center")
                 self.draw_map_icons(h, x0, y0, size, sc)
             # prompts + messages
-            if s == "play" and self.mere is not None and self.mere.near is not None:
-                h.text("Hold  E  to break the seal", W / 2, H * 0.28, 20, (0.8, 0.9, 1.0, 0.95), anchor="center")
-                f = self.mere.hold / self.mere.BREAK_TIME
-                if f > 0:
-                    bw2 = 260 * sc
-                    h.rect(W / 2 - bw2 / 2, H * 0.28 - 18 * sc, bw2, 6 * sc, (0.05, 0.08, 0.12, 0.7))
-                    h.rect(W / 2 - bw2 / 2, H * 0.28 - 18 * sc, bw2 * min(1.0, f), 6 * sc, (0.55, 0.8, 1.0, 0.95))
+            # the current RIDDLE stays on screen (small), so you can read it while you run
+            riddle = None
+            if s == "play" and self.mere is not None and self.mere.target() is not None:
+                riddle = self.mere.riddle_text()
+            elif s == "play" and self.keep is not None and self.keep.finale is None:
+                riddle = self.keep.riddle_text()
+            if riddle and self.level_time > 20:
+                h.text(riddle, pad, H - pad - 110 * sc, 13, (0.72, 0.86, 1.0, 0.75), kind="note", wrap=48)
             if s == "play" and self.keep is not None and self.keep.waiting_for_choice():
                 h.rect(0, H * 0.12, W, H * 0.2, (0, 0, 0, 0.55))
                 h.text(keep.CHOICE_TEXT, W / 2, H * 0.17, 22, (0.9, 0.95, 0.85, 1), kind="note", anchor="center",
