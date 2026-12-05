@@ -82,7 +82,7 @@ class ThirdPersonCamera:
         return glm.lookAt(self.position, self.position + self.front, up)
 
     def projection(self, aspect):
-        return glm.perspective(glm.radians(self.fov), aspect, 0.1, 700.0)
+        return glm.perspective(glm.radians(self.fov), aspect, 0.1, 1000.0)     # far: the mountain ranges
 
     def aim_point(self, distance=30.0):
         """The spot in the middle of the screen - where the flashlight should point."""

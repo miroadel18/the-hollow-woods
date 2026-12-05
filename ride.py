@@ -185,6 +185,8 @@ class RideWorld(World):
         self._build_set_pieces()
         self._clear_the_line()
         self._build_backdrop()
+        # the gorge is ringed by mountains: you ride round the castle's mountain, towards it
+        self.far_mountains(glm.vec3(25, 0, 20), 430.0, [k * 0.9 for k in range(7)], self.rng, sink=40.0)
         self._finish()
 
     # ---- what the game asks a world for -------------------------------------
@@ -223,7 +225,13 @@ class RideWorld(World):
         return 1.0 if glm.dot(glm.vec3(p.x, 0, p.z), left) > 0 else -1.0
 
     def prop(self, name, pos, yaw, scale, tint=(1, 1, 1), fog_scale=1.0, height=None):
-        """Place an imported model (models.py) at pos; height: wanted height in metres."""
+        """Place an imported model (models.py) at pos; height: wanted height in metres.
+        The old low-poly rock ('cliff_game') is replaced by the photo-scanned rock SPIRE
+        (Sketchfab 'Peak, cliff, mountain, rock'), at the same height."""
+        if name == "cliff_game":
+            old = models.get("cliff_game", self.tex["white"])
+            height = old.size.y * scale
+            name, tint = "mtn_peak", (0.62, 0.62, 0.66)
         model = models.get(name, self.tex["white"])
         if height is not None:
             scale = height / max(model.size.y, 1e-6)
@@ -382,7 +390,7 @@ class RideWorld(World):
         tr = self.track
         pts = np.array([[tr.pos(s).x, tr.pos(s).z] for s in np.arange(0, tr.length, 1.0)])
         for p in self.props:
-            if p.model.name not in ("cliff_game", "gothic_tower_game"):
+            if p.model.name not in ("cliff_game", "mtn_peak", "gothic_tower_game"):
                 continue
             r = max(p.model.size.x, p.model.size.z) * 0.5 * p.scale
             for _ in range(6):
@@ -404,7 +412,9 @@ class RideWorld(World):
                                     (tr.length * 0.74, -1, 34, 30)):
             m = self.frame(s_at)
             rock = models.get("cliff_game", self.tex["white"])
-            dist = max(dist, max(rock.size.x, rock.size.z) * 0.5 + 8.0)          # the rock stays off the line
+            spire = models.get("mtn_peak", self.tex["white"])
+            r = max(spire.size.x, spire.size.z) * 0.5 * rock.size.y / spire.size.y
+            dist = max(dist, r + 8.0)                                            # the rock stays off the line
             q = glm.vec3(m * glm.vec4(side * self.outward(s_at) * dist, -14.0, 0, 1))
             self.prop("cliff_game", glm.vec3(q.x, q.y - 30.0, q.z), float(rng.uniform(0, 6.28)), 1.0,
                       tint=(0.55, 0.55, 0.58), fog_scale=0.6)                              # the rock it stands on

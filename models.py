@@ -285,3 +285,4 @@ class Prop:
         self.fog_scale = fog_scale                                # < 1: far scenery shows through the fog
         self.centre = glm.vec3(matrix * glm.vec4((model.lo + model.hi) * 0.5, 1.0))
         self.radius = glm.length(model.size) * 0.5 * scale      # bounding sphere
+        self.cast_shadow = True                                   # False: far scenery (no lantern shadow)

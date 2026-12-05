@@ -21,6 +21,10 @@ They are loaded from `assets/` by `models.py` (textures resized to 1024 x 1024).
 | oil lantern (the wraith's lantern) | minhnguyen2k | CC BY 4.0 | https://sketchfab.com/3d-models/oil-lantern-5982d309266d4654a01e01debe54d842 |
 | Ghostly Reaper (the Harvesters) | SkellyCooks | CC BY 4.0 | https://sketchfab.com/3d-models/ghostly-reaper-d5b4e79acd684d52a1f3303edf22039b |
 | Death Star Asuirila Shadow Wraith (the player's wraith) | patromes | CC BY 4.0 | https://sketchfab.com/3d-models/death-star-asuirila-shadow-wraith-622cf16de38f4bc3afbf5c83870f96df |
+| Snowy Mountain - Terrain (far mountains) | artfromheath | CC BY 4.0 | https://sketchfab.com/3d-models/snowy-mountain-terrain-9fa3c56fd32746bcb0e06cd2c4229ca0 |
+| Hero Mountain (far mountains) | solararchitect | CC BY 4.0 | https://sketchfab.com/3d-models/hero-mountain-83b3fd690ea44e988d086d5165a5f2ca |
+| Peak, cliff, mountain, rock (the ride's rock spires) | Metazeon | CC BY 4.0 | https://sketchfab.com/3d-models/peak-cliff-mountain-rock-77809d638bc74232b10c564b178a0570 |
+| Basic Bottle (the lantern-oil flask) | Blender3D | CC BY 4.0 | https://sketchfab.com/3d-models/basic-bottle-b2d9a692c15e4ad980c384fe2d6a8f8c |
 | Medieval Underground Dungeon - Modular Asset Kit (Chapter III) | Andrew Jepson | CC BY 4.0 | https://sketchfab.com/3d-models/medieval-underground-dungeon-modular-asset-kit-4cf57713a01a443b988f5a9ef5c1eda0 |
 | Dungeon Gateway (Chapter III) | josevega | CC BY 4.0 | https://sketchfab.com/3d-models/dungeon-gateway-5a58a8821a5b47cda2710a8fe39751f7 |
 | Castle Dungeon (Chapter III) | lumoize | CC BY 4.0 | https://sketchfab.com/3d-models/castle-dungeon-8ebe42e0151a4403aabc429025f5f998 |

@@ -1432,6 +1432,22 @@ class World:
         for _ in range(10):
             glow.append(M.transform(M.box(0.9, 1.6, 0.2), T(rng.uniform(-8, 8), rng.uniform(8, 26), -5.6, base)))
 
+    def far_mountains(self, centre, radius, angles, rng, sink=18.0):
+        """A ring of distant MOUNTAIN RANGES (Sketchfab 'Snowy Mountain' and 'Hero
+        Mountain', reduced in Blender) at 'radius' metres from 'centre', one at each angle.
+        Drawn with little fog (fog_scale) so they stand as pale shapes behind the fog, and
+        they cast no lantern shadows (far too far)."""
+        for k, a in enumerate(angles):
+            name = "mtn_snow" if k % 2 == 0 else "mtn_hero"
+            model = models.get(name, self.tex["white"], keep_origin=True)
+            q = centre + glm.vec3(math.sin(a), 0, math.cos(a)) * radius
+            y = float(self.ground(min(max(q.x, -self.L), self.L), min(max(q.z, -self.L), self.L))) - sink
+            k_ = float(rng.uniform(0.5, 0.6))                    # these are wide terrain plates: narrower...
+            m = glm.scale(glm.rotate(T(q.x, y, q.z), a + float(rng.uniform(-0.4, 0.4)), UP), glm.vec3(k_, k_ * 4.0, k_))  # ...and much taller
+            prop = models.Prop(model, m, k_, (0.55, 0.57, 0.63), 0.13, pos=q, yaw=a)
+            prop.cast_shadow = False
+            self.props.append(prop)
+
     def _build_backdrop(self):
         """Far scenery: a sea of fog all around, and right behind the gate ONE big
         mountain (made in Blender: tools/blender/castle_mountain.py) with the castle
@@ -1470,6 +1486,8 @@ class World:
         else:
             self._procedural_castle(T(0, top, cz), castle, glow, rng)
         self.castle_center = glm.vec3(0, top + 30, cz)
+        if cfg.get("far_mountains", True):          # far ranges behind and beside the castle
+            self.far_mountains(glm.vec3(0, 0, cz), 430.0, [-1.9, -1.15, -0.4, 0.35, 1.1, 1.85], rng)
 
         fog = cfg["fog_color"]
         sea = (fog[0] * 1.1, fog[1] * 1.1, fog[2] * 1.12)

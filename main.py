@@ -83,6 +83,8 @@ class Game:
         self.sky = Shader("sky.vs", "sky.fs")
         self.pshader = Shader("particle.vs", "particle.fs")
         self.hud = HUD(self.tex)
+        import models
+        self.flask_model = models.get("oil_flask", self.tex["white"], keep_origin=True)
         self.map_icons = MapIcons()
         self.meshes = {
             "box": M.Mesh(M.box()),
@@ -1091,22 +1093,19 @@ class Game:
             elif it.taken:
                 continue
             elif it.kind == "battery":
-                # LANTERN OIL: an old round glass flask full of glowing amber oil, a rusty iron
-                # collar, a cork, and a leather strap round its belly.  It turns slowly.
+                # LANTERN OIL: a round glass flask in a leather harness with a cork (Sketchfab
+                # "Basic Bottle"), full of glowing amber oil.  It turns slowly, leaning a little.
                 m = glm.translate(IDENTITY, it.pos + glm.vec3(0, 0.02, 0))
                 m = glm.rotate(m, it.phase + t * 0.4, glm.vec3(0, 1, 0))
-                m = glm.rotate(m, 0.12, glm.vec3(1, 0, 0))                        # leaning a little
+                m = glm.rotate(m, 0.12, glm.vec3(1, 0, 0))
                 glow = 0.85 + 0.2 * math.sin(t * 3.1 + it.phase)
-                self.draw(self.meshes["sphere"], glm.scale(glm.translate(m, glm.vec3(0, 0.25, 0)), glm.vec3(0.42, 0.46, 0.42)),
-                          "white", (0.3, 0.15, 0.04), (1.7 * glow, 0.8 * glow, 0.17 * glow), spec=1.2, shininess=80)
-                self.draw(self.meshes["cyl"], glm.scale(glm.translate(m, glm.vec3(0, 0.22, 0)), glm.vec3(0.44, 0.07, 0.44)),
-                          "wool", (0.26, 0.16, 0.09), spec=0.1)                    # leather strap
-                self.draw(self.meshes["cyl"], glm.scale(glm.translate(m, glm.vec3(0, 0.44, 0)), glm.vec3(0.13, 0.16, 0.13)),
-                          "white", (0.25, 0.13, 0.04), (0.9 * glow, 0.42 * glow, 0.09 * glow), spec=1.0, shininess=64)  # neck
-                self.draw(self.meshes["cyl"], glm.scale(glm.translate(m, glm.vec3(0, 0.55, 0)), glm.vec3(0.19, 0.06, 0.19)),
-                          "metal", (0.4, 0.24, 0.14), spec=0.4, shininess=24)      # rusty iron collar
-                self.draw(self.meshes["cyl"], glm.scale(glm.translate(m, glm.vec3(0, 0.6, 0)), glm.vec3(0.11, 0.1, 0.11)),
-                          "old_wood", (0.55, 0.4, 0.28))                            # cork
+                fm = glm.scale(m, glm.vec3(1.25))
+                for mesh, mat in self.flask_model.parts:
+                    self.draw(mesh, fm, mat.albedo, (0.8, 0.75, 0.7), spec=0.9, shininess=60)
+                GL.glEnable(GL.GL_BLEND)                                          # the oil glowing in the glass
+                self.draw(self.meshes["sphere"], glm.scale(glm.translate(fm, glm.vec3(0, 0.17, 0)), glm.vec3(0.3)),
+                          "white", (0.3, 0.15, 0.04), (1.6 * glow, 0.75 * glow, 0.15 * glow), alpha=0.55)
+                GL.glDisable(GL.GL_BLEND)
 
     def shadow_casters(self):
         """Everything that can block the lantern's light (the ground itself is left
@@ -1118,7 +1117,7 @@ class Game:
                 out.append((ch.mesh, IDENTITY, ch.texture, ch.alpha_cutoff, ch.sway, (1, 1),
                             (ch.lo + ch.hi) * 0.5, glm.length(ch.hi - ch.lo) * 0.5))
         for p in self.world.props:
-            if glm.length(p.centre - lp) < far + p.radius:
+            if p.cast_shadow and glm.length(p.centre - lp) < far + p.radius:
                 for mesh, mat in p.model.parts:
                     out.append((mesh, p.matrix, mat.albedo, 0.0, 0.0, (1, 1), p.centre, p.radius))
         for m in self.world.door_matrices():
