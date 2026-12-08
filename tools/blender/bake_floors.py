@@ -20,6 +20,8 @@ STEP, K, HEAD = 0.25, 6, 1.8
 ext = float(sys.argv[sys.argv.index("--") + 3]) if len(sys.argv) > sys.argv.index("--") + 3 else 8.5
 xs = np.arange(-ext, ext + 1e-6, STEP)
 F = np.full((len(xs), len(xs), K), np.nan, np.float32)
+W = np.zeros((len(xs), len(xs), K), np.uint8)       # walls next to each floor: 1 +x, 2 -x, 4 +y, 8 -y
+DIRS = ((1, Vector((1, 0, 0))), (2, Vector((-1, 0, 0))), (4, Vector((0, 1, 0))), (8, Vector((0, -1, 0))))
 for i, x in enumerate(xs):
     for j, y in enumerate(xs):
         hits, z = [], 30.0
@@ -36,5 +38,15 @@ for i, x in enumerate(xs):
             above = h
         floors = sorted(floors)[:K]
         F[i, j, :len(floors)] = floors
-np.savez_compressed(out, floors=F, x0=xs[0], step=STEP)
+        # THIN walls (one sheet, no top) are missed by the rays going down: look sideways too
+        for k, f in enumerate(floors):
+            m = 0
+            for bit, d in DIRS:
+                for up in (0.5, 1.0, 1.6):
+                    ok, *_ = sc.ray_cast(dg, Vector((x, y, f + up)), d, distance=STEP * 0.55)
+                    if ok:
+                        m |= bit
+                        break
+            W[i, j, k] = m
+np.savez_compressed(out, floors=F, walls=W, x0=xs[0], step=STEP)
 print("BAKE", out, "columns with a floor:", int((~np.isnan(F[:, :, 0])).sum()), "of", len(xs) ** 2)

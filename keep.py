@@ -150,6 +150,7 @@ class BigRoom:
         world._prop(name, glm.vec3(centre.x, y0, centre.z), yaw, scale, tint)
         d = np.load(os.path.join(models.ASSETS, name, "floors.npz"))
         self.F, self.x0, self.step = d["floors"], float(d["x0"]), float(d["step"])
+        self.W = d["walls"] if "walls" in d.files else np.zeros(self.F.shape, np.uint8)
 
     def inside(self, x, z):
         return abs(x - self.c.x) <= self.half[0] and abs(z - self.c.z) <= self.half[1]
@@ -161,6 +162,35 @@ class BigRoom:
         q = glm.vec3(self.c.x + lx * ca + lz * sa, 0.0, self.c.z - lx * sa + lz * ca)
         q.y = self.floor_at(q.x, q.z, 99.0) if y is None else y
         return q
+
+    def _ij(self, x, z):
+        dx, dz = x - self.c.x, z - self.c.z
+        ca, sa = math.cos(self.a), math.sin(self.a)
+        lx, lz = dx * ca - dz * sa, dx * sa + dz * ca
+        return int(round((lx / self.s - self.x0) / self.step)), int(round((-lz / self.s - self.x0) / self.step))
+
+    def in_door(self, x, z):
+        return any(x0 <= x <= x1 and z0 <= z <= z1 for x0, x1, z0, z1, f in self.doors)
+
+    def wall_between(self, a, b):
+        """Is there a (thin) wall between the floor columns of a and b, at a's height?"""
+        if self.in_door(a.x, a.z) or self.in_door(b.x, b.z):
+            return False
+        (i, j), (i1, j1) = self._ij(a.x, a.z), self._ij(b.x, b.z)
+        n = self.F.shape[0]
+        for _ in range(8):
+            if (i, j) == (i1, j1) or not (0 <= i < n and 0 <= j < n):
+                return False
+            col = self.F[i, j]
+            k = int(np.nanargmin(np.abs(col * self.s + self.y0 - a.y))) if np.any(col == col) else 0
+            m = int(self.W[i, j, k])
+            if i != i1:
+                bit, i = (1, i + 1) if i1 > i else (2, i - 1)
+            else:
+                bit, j = (4, j + 1) if j1 > j else (8, j - 1)
+            if m & bit:
+                return True
+        return False
 
     def floors(self, x, z):
         for x0, x1, z0, z1, f in self.doors:
@@ -479,7 +509,7 @@ class KeepWorld(World):
                  (sc.x - 16.0, sc.x - 8.8, sc.z + 18.3, sc.z + 21.7, 0.0),             # to the stair
                  (sc.x + 8.8, sc.x + 16.0, sc.z + 18.3, sc.z + 21.7, 0.0)]             # the way down
         self.sponza = sp = BigRoom(self, "k_sponza", sc, math.pi / 2, 1.6, -1.1 * 1.6,
-                                   (0.34, 0.32, 0.3), (16.0, 32.0), doors)
+                                   (0.5, 0.47, 0.44), (16.0, 32.0), doors)
         self.big.append(sp)
         self.add("bricks", M.transform(M.box(32, 0.3, 64, uv_scale=0.1), T(sc.x, -2.1, sc.z)))   # (the map)
         # the lord's HIGH SEAT at the far end: a dais of three steps, the throne, his portrait
@@ -496,8 +526,8 @@ class KeepWorld(World):
         self.point_lights.append(("candle", glm.vec3(sc.x, 6.5, top - 3.0)))       # light on the portrait
         # Elinor's tomb, where the lord may look upon her from his high seat
         self.tomb = glm.vec3(sc.x, 0.0, sc.z + 12.0)
-        self._prop("k_tomb", self.tomb, math.pi / 2, 1.4, tint=(0.72, 0.72, 0.74), block=1.9)
-        for q in (glm.vec3(-1.8, 0, 2.4), glm.vec3(-1.8, 0, -2.4), glm.vec3(3.8, 0, 0)):
+        self._prop("k_tomb", self.tomb, math.pi / 2, 2.2, tint=(0.72, 0.72, 0.74), block=2.6)
+        for q in (glm.vec3(-2.8, 0, 3.6), glm.vec3(-2.8, 0, -3.6), glm.vec3(5.6, 0, 0)):
             self._prop("k_candles", self.tomb + q, float(self.rng.uniform(0, 6.28)))
             self.point_lights.append(("candle", self.tomb + q + glm.vec3(0, 0.55, 0)))
         # fires down the colonnade, and beside the throne
@@ -507,6 +537,11 @@ class KeepWorld(World):
             self._prop("k_brazier", q, 0.0, 1.4, block=0.95)
             self.fires.append(q + glm.vec3(0, 1.55, 0))
             self.point_lights.append(("fire", q + glm.vec3(0, 2.2, 0)))
+        # the two side doorways (to the grand stair, and down to the dungeon): torches either
+        # side of each, so they show from across the hall
+        for sx in (-1, 1):
+            for dz in (-2.4, 2.4):
+                self._wall_torch_at(glm.vec3(sc.x + sx * 9.0, 2.6, sc.z + 20.0 + dz), (sx, 0))
         self.banners = []
 
     # ---- THE GRAND STAIR: Margam Castle's staircase, 1.5 times ----------------------------
@@ -514,7 +549,7 @@ class KeepWorld(World):
         C = self.centre
         hc = C(11, 4)
         doors = [(hc.x + 9.5, hc.x + 12.0, hc.z + 6.3, hc.z + 9.7, 0.0)]
-        self.stair = st = BigRoom(self, "k_stair", hc, math.pi, 1.5, 0.0, (0.3, 0.28, 0.26), (12.0, 12.0), doors)
+        self.stair = st = BigRoom(self, "k_stair", hc, math.pi, 1.5, 0.0, (0.45, 0.42, 0.39), (12.0, 12.0), doors)
         self.big.append(st)
         self.add("bricks", M.transform(M.box(24, 0.3, 24, uv_scale=0.1), T(hc.x, -0.3, hc.z)))
         for by in (-2.0, 2.0):                             # braziers flanking the foot of the stair
@@ -560,6 +595,9 @@ class KeepWorld(World):
         for q in probes:
             if not any(old.y - 1.3 <= f <= old.y + 0.6 for f in self.floors_at(q.x, q.z)):
                 return False
+            b = self.big_at(q.x, q.z)
+            if b is not None and b is self.big_at(old.x, old.z) and b.wall_between(old, q):
+                return False                                  # a thin wall (seen from the side)
         return True
 
     def _build_roots(self, hc):
@@ -781,7 +819,7 @@ class KeepGame:
     def __init__(self, game):
         self.game = game
         w = self.world = game.world
-        self.flames = {"elinor": w.tomb + glm.vec3(0, 1.75, 0), "wren": w.wren + glm.vec3(0, 1.3, 0)}
+        self.flames = {"elinor": w.tomb + glm.vec3(0, 2.7, 0), "wren": w.wren + glm.vec3(0, 1.3, 0)}
         self.taken = set()
         self.queue = []
         t = 3.0
@@ -850,7 +888,8 @@ class KeepGame:
             if g.rng.random() < dt * 30:
                 g.particles.emit(f, 1, (0.06, 0.04, 0.06), (0, 0.9, 0), (0.15, 0.3, 0.15),
                                  (0.5, 0.75, 1.0, 0.9), 0.7, 0.16)
-            if math.hypot(f.x - p.x, f.z - p.z) < self.REACH:
+            reach = self.REACH + (2.6 if n == "elinor" else 0.0)       # (the tomb keeps you 2.9 m off)
+            if math.hypot(f.x - p.x, f.z - p.z) < reach:
                 self.take(n, f)
         if w.gate_unlocked:
             w.gate_open = min(1.0, w.gate_open + dt * 0.4)

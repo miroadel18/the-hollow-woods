@@ -1438,6 +1438,15 @@ class Game:
         if self.stuck_time < 0.35:
             return
         self.stuck_time = 0.0
+        # walking INTO a wall, a pillar or a corner is not being stuck: only act if the wraith
+        # is somewhere it should not be (inside an obstacle, or with no floor under it)
+        if all(map(math.isfinite, p.pos)):
+            c = w.collide(glm.vec3(p.pos), 0.3)
+            in_obstacle = abs(c.x - p.pos.x) + abs(c.z - p.pos.z) > 0.05
+            floors = w.floors_at(p.pos.x, p.pos.z) if hasattr(w, "floors_at") else [p.pos.y]
+            no_floor = not any(abs(f - p.pos.y) < 0.7 for f in floors)
+            if not (in_obstacle or no_floor):
+                return
         print(f"[stuck] at ({p.pos.x:.1f}, {p.pos.z:.1f})  finite={all(map(math.isfinite, p.pos))}  "
               f"state={self.state}  - nudging free")
         if not all(map(math.isfinite, p.pos)):
@@ -1448,8 +1457,9 @@ class Game:
                 a = k * math.pi / 6
                 q = glm.vec3(p.pos.x + math.cos(a) * r, 0, p.pos.z + math.sin(a) * r)
                 c = w.collide(q, 0.3)
-                if abs(c.x - q.x) + abs(c.z - q.z) < 1e-3:
-                    p.pos = glm.vec3(q.x, w.walk_height(q.x, q.z), q.z)
+                fl = w.floors_at(q.x, q.z) if hasattr(w, "floors_at") else [0.0]
+                if abs(c.x - q.x) + abs(c.z - q.z) < 1e-3 and fl:       # free, and a floor to stand on
+                    p.pos = glm.vec3(q.x, w.walk_height(q.x, q.z, p.pos.y), q.z)
                     return
 
     def map_landmarks(self):
