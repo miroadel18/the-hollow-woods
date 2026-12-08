@@ -418,8 +418,8 @@ class KeepWorld(World):
         # a dark slab under it (the minimap; nothing shows through the doorway cuts)
         self.add("bricks", M.transform(M.box(2 * CELL, 0.3, 2 * CELL, uv_scale=0.25), T(H.x, -0.2, H.z)))
         at = lambda mx, my, up=0.0: glm.vec3(H.x + my, self.hall_floor_at(H.x + my, H.z + mx, up + 0.5), H.z + mx)
-        for my in (-3.2, 3.4):                             # braziers at the foot of the stair
-            q = at(-5.2, my)
+        for my in (-2.0, 2.0):                             # braziers flanking the foot of the stair
+            q = at(-4.2, my)                               # (clear of the doorway's path)
             self._prop("k_brazier", q, 0.0, 1.3, block=0.9)
             self.fires.append(q + glm.vec3(0, 1.45, 0))
             self.point_lights.append(("fire", q + glm.vec3(0, 2.0, 0)))

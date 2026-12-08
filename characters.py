@@ -298,12 +298,20 @@ class Player(Wraith):
             new = world.collide(new, 0.3)
             step_ok = getattr(world, "step_ok", None)          # (the keep's scanned stair hall)
             if step_ok is not None and not step_ok(self.pos, new):
-                for cand in (glm.vec3(new.x, self.pos.y, self.pos.z), glm.vec3(self.pos.x, self.pos.y, new.z)):
-                    if step_ok(self.pos, cand):                # slide along the balustrade / wall
-                        new = cand
-                        break
-                else:
-                    new = glm.vec3(self.pos)
+                # slide: along the wall (x or z alone), else turn the step 25-75 degrees either
+                # way, so the wraith glides AROUND a round pillar instead of stopping dead
+                mv = glm.vec3(new.x - self.pos.x, 0, new.z - self.pos.z)
+                cands = [glm.vec3(new.x, self.pos.y, self.pos.z), glm.vec3(self.pos.x, self.pos.y, new.z)]
+                for deg in (25, -25, 50, -50, 75, -75):
+                    a = math.radians(deg)
+                    d = glm.vec3(mv.x * math.cos(a) - mv.z * math.sin(a), 0, mv.x * math.sin(a) + mv.z * math.cos(a))
+                    cands.append(world.collide(self.pos + d * math.cos(a), 0.3))
+                best = None
+                for cand in cands:
+                    gain = glm.dot(glm.vec3(cand.x - self.pos.x, 0, cand.z - self.pos.z), mv)
+                    if gain > 1e-6 and step_ok(self.pos, cand) and (best is None or gain > best[0]):
+                        best = (gain, cand)
+                new = best[1] if best else glm.vec3(self.pos)
             self.pos = glm.vec3(new.x, world.walk_height(new.x, new.z, self.pos.y), new.z)
             self.phase += dt * speed * 1.5                      # hover/bob rhythm
         old_mv = self.moving
