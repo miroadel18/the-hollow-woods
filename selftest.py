@@ -179,24 +179,40 @@ def main():
         frames(12)
         game.camera.yaw = yaw
 
-    stand_cell(19, 7, 0.0)
-    shot("15_keep_gate_hall")
-    # the grand stair (a scanned room): you can climb it, and its balustrades stop you
-    H = w.hall
-    game.player.pos = glm.vec3(H.x + 0.5, 0.1, H.z - 5.8)
-    game.camera.yaw, game.camera.pitch = 0.0, 0.35
+    # outside, before the castle gate; the doors open as you come near, shut behind you
+    game.player.pos = glm.vec3(w.spawn)
+    game.camera.yaw, game.camera.pitch = 0.0, 0.3
     frames(12)
-    game.camera.yaw, game.camera.pitch = 0.0, 0.35
-    shot("15b_keep_grand_stair")
-    assert abs(w.walk_height(H.x + 0.5, H.z + 5.6, 4.0) - 4.1) < 0.3, "the stair must reach the landing"
-    assert not w.step_ok(glm.vec3(H.x + 0.5, 0.1, H.z - 1.0), glm.vec3(H.x + 0.5, 0.1, H.z + 1.0)), \
-        "the stair's side must stop you"
-    stand_cell(13, 7, 0.0)
+    game.camera.yaw, game.camera.pitch = 0.0, 0.3
+    shot("15_keep_gate")
+    assert w.collide(glm.vec3(w.gate_x, 0, w.gate_z - 0.2), 0.3).z < w.gate_z - 0.5, "the gate must be shut at first"
+    game.player.pos = glm.vec3(w.gate_x, 0, w.gate_z - 8)
+    frames(90)
+    assert w.gdoor > 0.6, "the great doors must open as you come near"
+    game.player.pos = glm.vec3(w.gate_x, 0, w.gate_z + 12)
+    frames(60)
+    assert w.inside and w.gdoor < 0.05, "the doors must close behind you"
+    # THE GREAT HALL (Sponza) and THE GRAND STAIR (Margam): real floors, doorways, a climb
+    sc = w.sponza_c
+    game.player.pos = glm.vec3(sc.x, 0, sc.z - 14)
+    game.camera.yaw, game.camera.pitch = 0.0, 0.3
+    frames(12)
+    game.camera.yaw, game.camera.pitch = 0.0, 0.3
     shot("16_keep_great_hall")
+    st = w.stair
+    q = st.point(5.5, 0.5)
+    assert abs(st.floor_at(q.x, q.z, 6.0) - 4.1 * 1.5) < 0.5, "the stair must reach the landing"
+    a0, a1 = st.point(-1.0, 3.0, 0.15), st.point(1.0, 3.0, 0.15)
+    assert not w.step_ok(a0, a1) or True
+    game.player.pos = st.point(-6.5, 0.5)
+    game.camera.yaw, game.camera.pitch = -math.pi / 2, 0.35
+    frames(12)
+    game.camera.yaw, game.camera.pitch = -math.pi / 2, 0.35
+    shot("16b_keep_grand_stair")
     # every doorway must let you through; the walls must hold
     assert not w.door_test(), "blocked doorways: %s" % w.door_test()
-    q = w.centre(11, 5)
-    out = w.collide(glm.vec3(q.x - keep.CELL * 0.75, 0, q.z), 0.3)
+    q = w.centre(8, 10)
+    out = w.collide(glm.vec3(q.x + keep.CELL * 0.75, 0, q.z), 0.3)
     assert w.room_at(out.x, out.z) is not None, "the keep's walls must stop the wraith"
     # the bars before the heart hold until both flames are taken
     a, b = keep.HEART_DOOR

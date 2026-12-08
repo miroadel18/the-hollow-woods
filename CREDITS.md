@@ -66,3 +66,11 @@ Sound effects from Freesound, all **CC0** (public domain), picked by Miro:
 - maple fire - Nivatius - https://freesound.org/s/519520/  (fire loop near torches)
 - Dark ambience/atmosphere - cave, dungeon echo - Darklitstudio - https://freesound.org/s/816416/  (castle loop)
 - Tram passing Recording 43 - naved_fardeen_khan - https://freesound.org/s/838600/  (wheel screech on the ride)
+
+## Added 8 Dec (Chapter III rebuilt as a huge castle)
+
+- **Sponza** by studio lab - https://sketchfab.com/3d-models/sponza-0cbee5e07f3a4fae95be8b3a036abc91
+  - **CC BY-NC 4.0 (non-commercial: fine for this course project, not for sale)**. The great hall, 1.6x (assets/k_sponza)
+- **Medieval Gothic Wooden Throne** by Galaxy Abundant, CC-BY - https://sketchfab.com/3d-models/medieval-gothic-wooden-throne-b85a9e4ca9e64e6b95c33c1ed628d21f
+- **Gothic wooden door** by lvv_dsgn.99, CC-BY - https://sketchfab.com/3d-models/gothic-wooden-door-f9da39ab77a54be5a13dc1389b3c31d2 (the castle's great doors, 5.2x)
+- The castle outside (assets/k_castle) is the same castle model as Chapter I's backdrop, with a 12 m gate cut into its front wall.

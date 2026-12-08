@@ -1117,7 +1117,7 @@ class Game:
                 out.append((ch.mesh, IDENTITY, ch.texture, ch.alpha_cutoff, ch.sway, (1, 1),
                             (ch.lo + ch.hi) * 0.5, glm.length(ch.hi - ch.lo) * 0.5))
         for p in self.world.props:
-            if p.cast_shadow and glm.length(p.centre - lp) < far + p.radius:
+            if p.cast_shadow and not getattr(p, "hidden", False) and glm.length(p.centre - lp) < far + p.radius:
                 for mesh, mat in p.model.parts:
                     out.append((mesh, p.matrix, mat.albedo, 0.0, 0.0, (1, 1), p.centre, p.radius))
         for m in self.world.door_matrices():
@@ -1265,7 +1265,7 @@ class Game:
         sh.set_int("glossInAlpha", 1)
         sh.set_int("normalTex", 5)
         for p in props:
-            if minimap and p.fog_scale < 1.0:
+            if getattr(p, "hidden", False) or (minimap and p.fog_scale < 1.0):
                 continue
             if not minimap and glm.length(p.centre - eye) > far / p.fog_scale + p.radius:
                 continue

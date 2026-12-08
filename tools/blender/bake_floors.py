@@ -17,7 +17,8 @@ bpy.ops.import_scene.gltf(filepath=os.path.join(src, "scene.gltf"))
 sc = bpy.context.scene
 dg = bpy.context.evaluated_depsgraph_get()
 STEP, K, HEAD = 0.25, 6, 1.8
-xs = np.arange(-8.5, 8.5 + 1e-6, STEP)
+ext = float(sys.argv[sys.argv.index("--") + 3]) if len(sys.argv) > sys.argv.index("--") + 3 else 8.5
+xs = np.arange(-ext, ext + 1e-6, STEP)
 F = np.full((len(xs), len(xs), K), np.nan, np.float32)
 for i, x in enumerate(xs):
     for j, y in enumerate(xs):

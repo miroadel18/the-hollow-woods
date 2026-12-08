@@ -42,9 +42,10 @@ WALL_IN = KIT_IN * S
 DOOR_HALF = 1.2          # half the width you can pass through a doorway arch (3 m arches)
 MARGIN = 0.55            # how close to a wall's foot you can float
 
-#  s THE GRAND STAIR (a real scanned room: Margam Castle's staircase, see _build_stair_hall)
-#  g gate hall    c corridor    t THE GREAT HALL (throne)    b banquet hall    a archways
-#  e Elinor's chapel    k gallery    d the dungeon    u the way down    h THE HEART
+#  y the courtyard BEFORE THE GATE (outside)      v the gate passage
+#  p THE GREAT HALL (a scanned model: Sponza)    s THE GRAND STAIR (scanned: Margam Castle)
+#  k gallery    d the dungeon    u the way down    h THE HEART   (underground: the dungeon kit)
+BIG = "psvy"             # rooms NOT built from the dungeon kit (they pass only through DOORS, below)
 MAP = [
     "###################",
     "#hhh###############",
@@ -55,27 +56,29 @@ MAP = [
     "##uuuuuuudd########",
     "##########k########",
     "##########k########",
-    "#bbb#tttttk########",
-    "#bbbatttttaee######",
-    "#bbb#ttttt#ee######",
-    "#####ttttt#########",
-    "#####ttttt#########",
-    "#########c#########",
-    "######ss#c#########",
-    "######sscc#########",
-    "#######g###########",
-    "######ggg##########",
-    "######ggg##########",
+    "######ppppk########",
+    "###sssppppk########",
+    "###ssspppp#########",
+    "###ssspppp#########",
+    "######pppp#########",
+    "######pppp#########",
+    "######pppp#########",
+    "######pppp#########",
+    "#######vv##########",
+    "#######vv##########",
+    "#####yyyyyy########",
+    "#####yyyyyy########",
+    "#####yyyyyy########",
     "###################",
 ]
-ROOM_NAMES = {"g": "the gate hall", "s": "the grand stair", "c": "the corridor", "t": "the great hall", "b": "the banquet hall",
+ROOM_NAMES = {"y": "before the gate", "v": "the gate passage", "p": "the great hall", "s": "the grand stair", "c": "the corridor", "t": "the great hall", "b": "the banquet hall",
               "a": "an archway", "e": "Elinor's chapel", "k": "the gallery", "d": "the dungeon",
               "u": "the way down", "h": "the heart"}
 HEART_DOOR = ((4, 2), (3, 2))           # the doorway into the heart: barred until both flames are taken
 
 # ---- the greater spirit's lines (old English: it is very old) ------------------------
 INTRO_LINES = [
-    "Thou art within the walls of Blackmere now. I feel thee near, as a root feeleth the rain.",
+    "Thou standest at the gate of Blackmere. Enter. I feel thee near, as a root feeleth the rain.",
     "Two souls are held in this house, and thou must bear them to me ere the way below will open.",
 ]
 RIDDLES = {
@@ -136,12 +139,65 @@ def yaw_for(u):
 
 
 # ======================================================================
+class BigRoom:
+    """One scanned/modelled ROOM placed whole (Sponza, the Margam stair): its model, and the
+    table of where you can stand in it (tools/blender/bake_floors.py), turned and scaled
+    the same way.  doors = boxes (x0, x1, z0, z1, floor height) where its walls were cut
+    open in Blender: there the floor is given, so you can walk through the opening."""
+
+    def __init__(self, world, name, centre, yaw, scale, y0, tint, half, doors):
+        self.c, self.a, self.s, self.y0, self.half, self.doors = centre, yaw, scale, y0, half, doors
+        world._prop(name, glm.vec3(centre.x, y0, centre.z), yaw, scale, tint)
+        d = np.load(os.path.join(models.ASSETS, name, "floors.npz"))
+        self.F, self.x0, self.step = d["floors"], float(d["x0"]), float(d["step"])
+
+    def inside(self, x, z):
+        return abs(x - self.c.x) <= self.half[0] and abs(z - self.c.z) <= self.half[1]
+
+    def point(self, bx, by, y=None):
+        """Model (Blender) coordinates -> the game.  y=None: on the floor there."""
+        lx, lz = bx * self.s, -by * self.s
+        ca, sa = math.cos(self.a), math.sin(self.a)
+        q = glm.vec3(self.c.x + lx * ca + lz * sa, 0.0, self.c.z - lx * sa + lz * ca)
+        q.y = self.floor_at(q.x, q.z, 99.0) if y is None else y
+        return q
+
+    def floors(self, x, z):
+        for x0, x1, z0, z1, f in self.doors:
+            if x0 <= x <= x1 and z0 <= z <= z1:
+                return [f]
+        dx, dz = x - self.c.x, z - self.c.z
+        ca, sa = math.cos(self.a), math.sin(self.a)
+        lx, lz = dx * ca - dz * sa, dx * sa + dz * ca
+        i = int(round((lx / self.s - self.x0) / self.step))
+        j = int(round((-lz / self.s - self.x0) / self.step))
+        n = self.F.shape[0]
+        if not (0 <= i < n and 0 <= j < n):
+            return []
+        return [float(f) * self.s + self.y0 for f in self.F[i, j] if f == f]
+
+    def floor_at(self, x, z, y):
+        fl = self.floors(x, z)
+        below = [f for f in fl if f <= y + 0.6]
+        return max(below) if below else (min(fl) if fl else 0.0)
+
+
 class KeepWorld(World):
     MATERIALS = dict(World.MATERIALS)
+    MATERIALS["hall_wall"] = ("hall_wall", (0.42, 0.4, 0.38), 0.08, 12, {})       # Sponza's own stone
+    MATERIALS["hall_floor"] = ("hall_floor", (0.45, 0.43, 0.41), 0.15, 20, {})
     MATERIALS["ceiling"] = ("bricks", (0.25, 0.23, 0.22), 0.05, 8, {"on_minimap": False})
 
     def __init__(self, cfg, textures):
         self.cfg, self.tex = cfg, dict(textures)
+        for name, f in (("hall_wall", "brickwall_01_baseColor"), ("hall_floor", "floor_01_baseColor")):
+            for ext in (".jpg", ".png"):
+                path = os.path.join(models.ASSETS, "k_sponza", "textures", f + ext)
+                if os.path.exists(path):
+                    self.tex[name] = texture_from_image(Image.open(path).convert("RGB"))
+                    break
+            else:
+                self.tex[name] = self.tex["bricks"]
         self.MATERIALS = dict(KeepWorld.MATERIALS)
         self.L = cfg["half_size"]
         self.amp = 0.0
@@ -162,10 +218,15 @@ class KeepWorld(World):
         self.rows, self.cols = len(MAP), len(MAP[0])
         self.L = max(self.rows, self.cols) * CELL / 2 + 10.0      # (the outdoor map border: past the castle)
         self.cells = {(r, c): ch for r, row in enumerate(MAP) for c, ch in enumerate(row) if ch != "#"}
-        g = sorted(k for k, v in self.cells.items() if v == "g")
-        self.spawn = self.centre(g[-1][0], (g[0][1] + g[-1][1]) // 2)
+        self.big = []                                       # BigRoom: Sponza, the stair
+        self.special = {}                                   # doorways into the big rooms (see _door)
+        self.gate_x = (self.centre(18, 7).x + self.centre(18, 8).x) / 2
+        self.gate_z = self.centre(18, 7).z - CELL / 2       # the castle's outer wall face
+        self.spawn = glm.vec3(self.gate_x, 0.0, self.centre(21, 7).z)
+        self.gdoor, self.inside, self.castle_prop, self.door_props = 0.0, False, None, []
         a, b = HEART_DOOR
         self.gate = (self.centre(*a) + self.centre(*b)) * 0.5      # the barred doorway into the heart
+        self._plan_doors()
         self._build_shell()
         self._build_rooms()
         self._finish()
@@ -198,7 +259,7 @@ class KeepWorld(World):
         big = glm.vec3(S)
         done = set()
         for (r, c), room in self.cells.items():
-            if room == "s":                       # the grand stair is ONE scanned model (no kit pieces)
+            if room in BIG:                       # the big rooms are whole models (no kit pieces)
                 continue
             p = self.centre(r, c)
             floor = "dirt" if room == "u" else "floor"
@@ -210,6 +271,8 @@ class KeepWorld(World):
                 other = self.cells.get((r + dr, c + dc))
                 e = p + glm.vec3(n[0], 0, n[1]) * (CELL / 2)
                 o = e - glm.vec3(n[0], 0, n[1]) * WALL_IN
+                if other is not None and other in BIG and frozenset(((r, c), (r + dr, c + dc))) not in self.special:
+                    other = None                                          # a big room's side: a wall
                 if other is None:                                         # rock: a wall
                     walls[n] = True
                     m = glm.rotate(T(o.x, 0, o.z), yaw_for(n), UP)
@@ -276,90 +339,11 @@ class KeepWorld(World):
         rng = self.rng
         C = self.centre
         H2 = CELL / 2
-        # ---- the gate hall: the great doors you came in by ----------------------------------
-        g0 = C(19, 7)
-        self._prop("k_gateway", g0 + glm.vec3(0, 0, -H2 + 1.6), 0.0, 1.5, tint=(0.7, 0.68, 0.66))
-        for r in (18, 19):
-            self._wall_torch(r, 6, (-1, 0))
-            self._wall_torch(r, 8, (1, 0))
-        for sx in (-1, 1):
-            q = C(18, 7) + glm.vec3(sx * 5.0, 0, 1.0)
-            self._prop("k_brazier", q, 0.0, 1.3, block=0.9)
-            self.fires.append(q + glm.vec3(0, 1.45, 0))
-            self.point_lights.append(("fire", q + glm.vec3(0, 2.0, 0)))
-        self._web(C(19, 6) + glm.vec3(-2.5, 6.5, -2.5), 0.8)
-        # ---- the grand stair -------------------------------------------------------------
+        self._build_gate()
+        self._build_great_hall()
         self._build_stair_hall()
-        # ---- the corridor ---------------------------------------------------------------
-        self._wall_torch(14, 9, (1, 0))
-        self._wall_torch(14, 9, (-1, 0))
-        self._wall_torch(16, 8, (0, -1))
-        # ---- THE GREAT HALL: pillars, a red carpet, the throne on its dais, the portrait ----
-        top = C(9, 7)
-        north = top.z + H2
-        dais = glm.vec3(top.x, 0, north - 3.6)
-        for k, (w, d) in enumerate(((13.0, 7.0), (9.0, 5.2), (5.5, 3.6))):        # three broad steps up
-            self.add("bricks", M.transform(M.box(w, 0.35, d, uv_scale=0.35), T(dais.x, 0.175 + 0.35 * k, dais.z + 0.7 * k)))
-        self.boxes.append((dais.x - 6.5, dais.x + 6.5, dais.z - 3.5, north))
-        self.throne = glm.vec3(dais.x, 1.05, dais.z + 1.6)
-        self._prop("k_throne", self.throne, math.pi, 1.4, tint=(0.55, 0.5, 0.5))
-        for sx in (-1, 1):                                 # braziers burn beside the throne
-            q = glm.vec3(dais.x + sx * 5.0, 0.0, dais.z - 1.0)
-            self._prop("k_brazier", q, 0.0, 1.3, block=0.9)
-            self.fires.append(q + glm.vec3(0, 1.45, 0))
-            self.point_lights.append(("fire", q + glm.vec3(0, 2.0, 0)))
-        self.portrait_scale = 1.7
-        self.portrait = glm.vec3(top.x, 6.4, north - 1.25)
-        self._prop("k_frame", glm.vec3(self.portrait.x, self.portrait.y - 0.8 * self.portrait_scale, self.portrait.z),
-                   math.pi, self.portrait_scale, tint=(0.8, 0.75, 0.6))
-        self.point_lights.append(("candle", glm.vec3(top.x, 4.6, north - 3.0)))          # light on the portrait
-        self.add("cloth_red", M.transform(M.box(3.2, 0.04, (13 - 9) * CELL + 2.0),       # the long red carpet
-                                          T(top.x, 0.02, (C(13, 7).z + dais.z - 3.5) / 2)))
-        for r in (10, 11, 12):                                                           # the pillars of the nave
-            z = C(r, 7).z - H2
-            for sx in (-1, 1):
-                self._pillar(top.x + sx * CELL * 0.75, z)
-        self._chandelier(glm.vec3(top.x, 5.6, C(11, 7).z - H2))
-        self._chandelier(glm.vec3(top.x, 5.6, C(13, 7).z))
-        for r in (10, 11, 12, 13):
-            self._wall_torch(r, 5, (-1, 0))
-            self._wall_torch(r, 9, (1, 0))
-        for k, q in enumerate((C(9, 5) + glm.vec3(-2.8, 7.2, 2.8), C(9, 9) + glm.vec3(2.8, 7.2, 2.8),
-                               C(13, 9) + glm.vec3(2.8, 7.0, -2.8), C(13, 5) + glm.vec3(-2.8, 7.0, -2.8))):
-            self._web(q, k * 1.7 + 0.6, k)
-        west, east = C(10, 5).x - H2 + 1.2, C(10, 9).x + H2 - 1.2
-        self.banners = [glm.vec3(west, 8.4, C(11, 5).z), glm.vec3(east, 8.4, C(11, 9).z),
-                        glm.vec3(west, 8.4, C(13, 5).z), glm.vec3(east, 8.4, C(13, 9).z)]
-        # ---- the banquet hall: a long table laid for no one --------------------------------
-        bc = C(10, 2)
-        self.add("old_wood", M.transform(M.box(2.6, 0.22, 13.0, uv_scale=0.5), T(bc.x, 1.15, bc.z)))
-        for sx in (-1, 1):
-            for sz in (-5.8, -2.0, 2.0, 5.8):
-                self.add("old_wood", M.transform(M.box(0.25, 1.05, 0.25), T(bc.x + sx * 1.05, 0.52, bc.z + sz)))
-            self.add("old_wood", M.transform(M.box(0.7, 0.12, 12.0, uv_scale=0.5), T(bc.x + sx * 2.1, 0.6, bc.z)))   # benches
-            for sz in (-5.0, 0.0, 5.0):
-                self.add("old_wood", M.transform(M.box(0.6, 0.6, 0.2), T(bc.x + sx * 2.1, 0.3, bc.z + sz)))
-        self.boxes.append((bc.x - 2.5, bc.x + 2.5, bc.z - 6.6, bc.z + 6.6))
-        for sz in (-4.5, 0.5, 4.5):
-            self._prop("k_candles", glm.vec3(bc.x, 1.26, bc.z + sz), float(rng.uniform(0, 6.28)))
-            self.point_lights.append(("candle", glm.vec3(bc.x, 1.8, bc.z + sz)))
-        self._chandelier(glm.vec3(bc.x, 5.8, bc.z), 1.6)
-        for r in (9, 11):
-            self._wall_torch(r, 1, (-1, 0))
-        self._web(C(9, 1) + glm.vec3(-2.6, 6.8, 2.6), 2.0, 1)
-        # ---- the archways ---------------------------------------------------------------
-        self._wall_torch(10, 4, (0, 1))
-        self._wall_torch(10, 10, (0, -1))
-        # ---- Elinor's chapel: her tomb under candles ----------------------------------------
-        ec = (C(10, 11) + C(11, 12)) * 0.5
-        self.tomb = ec + glm.vec3(0.8, 0, 0)
-        self._prop("k_tomb", self.tomb, math.pi / 2, 1.25, tint=(0.72, 0.72, 0.74), block=1.8)
-        for q in (glm.vec3(-1.6, 0, 2.2), glm.vec3(-1.6, 0, -2.2), glm.vec3(3.4, 0, 0)):
-            self._prop("k_candles", self.tomb + q, float(rng.uniform(0, 6.28)))
-            self.point_lights.append(("candle", self.tomb + q + glm.vec3(0, 0.55, 0)))
-        self._web(C(10, 12) + glm.vec3(2.6, 6.5, 2.6), 0.3, 2)
         # ---- the gallery up to the dungeon -----------------------------------------------
-        for r in (7, 8):
+        for r in (7, 8, 9, 10):
             self._wall_torch(r, 10, (1, 0))
         # ---- the dungeon: cells with bars, Wren behind them ---------------------------------
         dc = (C(5, 9) + C(6, 10)) * 0.5
@@ -396,83 +380,185 @@ class KeepWorld(World):
         self.roots = self._build_roots(hc)
         self.spirit = hc + glm.vec3(0, 3.6, 0)
         self.point_lights.insert(0, ("spirit", self.spirit))          # the spirit's own pale light
-        for q in (C(13, 5) + glm.vec3(-1.5, 0, 1.5), C(11, 1) + glm.vec3(-1.5, 0, 1.5), C(8, 10),
-                  C(11, 12), C(6, 5), C(16, 9) + glm.vec3(2.0, 0, 1.0)):
-            self.items.append(Item("battery", glm.vec3(q.x, 0.0, q.z)))           # lantern oil
+        sp = self.sponza
+        for q in (sp.point(-4.0, 4.8), sp.point(6.0, -4.8), C(8, 10), C(6, 5), C(6, 2)):
+            self.items.append(Item("battery", glm.vec3(q.x, q.y, q.z)))           # lantern oil
         self.heart_centre = hc
 
-    def _build_stair_hall(self):
-        """THE GRAND STAIR: a real room - Margam Castle's gothic staircase, laser-scanned
-        (Sketchfab, CC-BY Greenhatch Group), reduced in Blender to 170k triangles with two
-        doorways cut through its walls (tools/blender/prep_model.py).  Its daylight colours
-        are darkened by a tint; the braziers, a chandelier and the lantern light it.
-        WHERE YOU CAN STAND comes from assets/k_stair/floors.npz (tools/blender/bake_floors.py):
-        for every 25 cm column, the heights of the floors, treads and galleries in it."""
+    # ---- the doorways into the big rooms ------------------------------------------
+    def _door(self, a, b, along, half, cond=None):
+        """A doorway between grid cells a and b, centred at 'along' (x for a north-south
+        edge, z for an east-west one), half as wide; cond() may close it (the gate)."""
+        self.special.setdefault(frozenset((a, b)), []).append((along, half, cond))
+
+    def _plan_doors(self):
         C = self.centre
-        self.hall = (C(15, 6) + C(16, 7)) * 0.5
-        H = self.hall
-        # the model's +x (where the stair climbs) points north (+z): game (x, z) = H + (model y, model x)
-        self._prop("k_stair", H, -math.pi / 2, 1.0, tint=(0.2, 0.185, 0.17))
-        d = np.load(os.path.join(models.ASSETS, "k_stair", "floors.npz"))
-        self.hall_F, self.hall_x0, self.hall_step = d["floors"], float(d["x0"]), float(d["step"])
-        # a dark slab under it (the minimap; nothing shows through the doorway cuts)
-        self.add("bricks", M.transform(M.box(2 * CELL, 0.3, 2 * CELL, uv_scale=0.25), T(H.x, -0.2, H.z)))
-        at = lambda mx, my, up=0.0: glm.vec3(H.x + my, self.hall_floor_at(H.x + my, H.z + mx, up + 0.5), H.z + mx)
-        for my in (-2.0, 2.0):                             # braziers flanking the foot of the stair
-            q = at(-4.2, my)                               # (clear of the doorway's path)
-            self._prop("k_brazier", q, 0.0, 1.3, block=0.9)
-            self.fires.append(q + glm.vec3(0, 1.45, 0))
+        sc = (C(9, 6) + C(16, 9)) * 0.5                   # the great hall's middle
+        self.sponza_c = sc
+        gate_open = lambda: self.gdoor > 0.6 and not self.inside
+        for c in (7, 8):
+            self._door((18, c), (19, c), self.gate_x, 5.6, gate_open)      # THE GATE (12 m)
+            self._door((17, c), (16, c), sc.x, 1.8)                       # into the great hall
+        self._door((10, 5), (10, 6), sc.z + 20.0, 1.6)                     # great hall -> the stair
+        self._door((10, 9), (10, 10), sc.z + 20.0, 1.6)                    # great hall -> the way down
+
+    # ---- outside: the courtyard before the gate, the castle, its great doors ------------
+    def _build_gate(self):
+        C, gx, gz = self.centre, self.gate_x, self.gate_z
+        # THE CASTLE you saw from the woods (the Sketchfab model, a 12 m gate cut into its
+        # front wall in Blender), 2.2 times bigger: the walls tower 40 m over you
+        m = self._prop("k_castle", glm.vec3(gx, 0.0, gz + 27.5 * 2.2), -math.pi / 2, 2.2, tint=(0.5, 0.48, 0.46))
+        self.castle_prop = self.props[-1]
+        self.castle_prop.fog_scale = 0.35
+        self.castle_prop.cast_shadow = False
+        # the two great doors (the gothic door model, 5.2 times its size: 6 x 10 m each)
+        for side in (-1, 1):
+            self._prop("k_door", glm.vec3(gx, 0, gz), 0.0, 5.2, tint=(0.55, 0.5, 0.46))
+            self.door_props.append((side, self.props[-1]))
+        self._place_doors()
+        # the courtyard: trodden snow, and a dark field beyond
+        y0, y1 = C(21, 5), C(19, 10)
+        cx, cz = (y0.x + y1.x) / 2, (y0.z + y1.z) / 2
+        self.add("snow_drift", M.transform(M.box(6 * CELL, 0.2, 3 * CELL, uv_scale=0.25), T(cx, -0.1, cz)))
+        self.add("stone", M.transform(M.box(260, 0.2, 140, uv_scale=0.05), T(cx, -0.25, cz - 60)))
+        # torches either side of the gate, and fires high on the towers: the walls rise out of the dark
+        for sx in (-1, 1):
+            self._wall_torch_at(glm.vec3(gx + sx * 8.2, 7.0, gz - 0.9), (0, -1))
+            self.point_lights.append(("fire", glm.vec3(gx + sx * 20.0, 26.0, gz - 3.0)))   # light on the towers
+        for sx in (-1, 1):                                  # two fires light the gate
+            q = glm.vec3(gx + sx * 9.0, 0, gz - 4.0)
+            self._prop("k_brazier", q, 0.0, 1.6, block=1.0)
+            self.fires.append(q + glm.vec3(0, 1.8, 0))
+            self.point_lights.append(("fire", q + glm.vec3(0, 2.4, 0)))
+        # the gate passage: walls of the great hall's own stone, 16 m wide, 15 m high
+        z0, z1 = gz, self.sponza_c.z - 28.6
+        mid, ln = (z0 + z1) / 2, z1 - z0
+        for sx in (-1, 1):
+            self.add("hall_wall", M.transform(M.box(1.6, 15.0, ln, uv_scale=0.12), T(gx + sx * 8.4, 7.5, mid)))
+            self._wall_torch_at(glm.vec3(gx + sx * 7.5, 3.2, mid), (sx, 0))
+        self.add("hall_wall", M.transform(M.box(18.4, 1.0, ln + 1.0, uv_scale=0.12), T(gx, 15.5, mid)))
+        self.add("hall_floor", M.transform(M.box(16.0, 0.2, ln, uv_scale=0.15), T(gx, -0.1, mid)))
+
+    def _wall_torch_at(self, at, n):
+        m = self._prop("kit/torch", at, yaw_for(n), 1.4)
+        tip = glm.vec3(m * glm.vec4(-0.38, 1.95, 0, 1))
+        self.torches.append(tip)
+        self.point_lights.append(("walltorch", tip))
+
+    def _place_doors(self):
+        """The door leaves turn on their hinges by self.gdoor (0 shut .. 1 open, inwards)."""
+        th = 1.75 * self.gdoor
+        for side, prop in self.door_props:
+            hinge = glm.vec3(self.gate_x + side * 6.15, 0, self.gate_z + 2.2)
+            m = glm.rotate(T(hinge.x, 0, hinge.z), th if side > 0 else -th, UP)
+            m = glm.translate(m, glm.vec3(-side * 3.1, 0, 0))
+            prop.matrix = glm.scale(m, glm.vec3(5.2))
+
+    def update_gate(self, dt, pos, sound):
+        """Open as you come near; once you are through, they SLAM shut behind you."""
+        if not self.inside:
+            near = math.hypot(pos.x - self.gate_x, pos.z - self.gate_z) < 20.0
+            if near and self.gdoor == 0.0:
+                sound("gate", 1.0)
+            if near:
+                self.gdoor = min(1.0, self.gdoor + dt * 0.3)
+            if pos.z > self.gate_z + 9.0:
+                self.inside = True
+                sound("gate", 1.0)
+                sound("hit", 0.8)
+        else:
+            self.gdoor = max(0.0, self.gdoor - dt * 1.4)
+            if self.gdoor < 0.02:
+                self.castle_prop.hidden = True             # (inside now: the outer walls are not needed)
+        self._place_doors()
+
+    # ---- THE GREAT HALL: Sponza, 1.6 times: a 42 m colonnade open to the night ---------
+    def _build_great_hall(self):
+        sc = self.sponza_c
+        doors = [(sc.x - 1.9, sc.x + 1.9, sc.z - 32.0, sc.z - 27.0, -0.45),             # the entrance
+                 (sc.x - 16.0, sc.x - 8.8, sc.z + 18.3, sc.z + 21.7, 0.0),             # to the stair
+                 (sc.x + 8.8, sc.x + 16.0, sc.z + 18.3, sc.z + 21.7, 0.0)]             # the way down
+        self.sponza = sp = BigRoom(self, "k_sponza", sc, math.pi / 2, 1.6, -1.1 * 1.6,
+                                   (0.34, 0.32, 0.3), (16.0, 32.0), doors)
+        self.big.append(sp)
+        self.add("bricks", M.transform(M.box(32, 0.3, 64, uv_scale=0.1), T(sc.x, -2.1, sc.z)))   # (the map)
+        # the lord's HIGH SEAT at the far end: a dais of three steps, the throne, his portrait
+        top = sc.z + 25.0
+        for k, (w, d) in enumerate(((11.0, 6.0), (8.0, 4.6), (5.0, 3.2))):
+            self.add("hall_floor", M.transform(M.box(w, 0.32, d, uv_scale=0.3), T(sc.x, 0.16 + 0.32 * k, top - 3.6 + 0.7 * k)))
+        self.boxes.append((sc.x - 5.5, sc.x + 5.5, top - 6.6, top))
+        self.throne = glm.vec3(sc.x, 0.96, top - 2.6)
+        self._prop("k_throne2", self.throne, math.pi, 3.6, tint=(0.5, 0.42, 0.38))
+        self.portrait_scale = 2.0
+        self.portrait = glm.vec3(sc.x, 9.0, top + 0.2)
+        self._prop("k_frame", glm.vec3(self.portrait.x, self.portrait.y - 0.8 * self.portrait_scale, self.portrait.z),
+                   math.pi, self.portrait_scale, tint=(0.8, 0.75, 0.6))
+        self.point_lights.append(("candle", glm.vec3(sc.x, 6.5, top - 3.0)))       # light on the portrait
+        # Elinor's tomb, where the lord may look upon her from his high seat
+        self.tomb = glm.vec3(sc.x, 0.0, sc.z + 12.0)
+        self._prop("k_tomb", self.tomb, math.pi / 2, 1.4, tint=(0.72, 0.72, 0.74), block=1.9)
+        for q in (glm.vec3(-1.8, 0, 2.4), glm.vec3(-1.8, 0, -2.4), glm.vec3(3.8, 0, 0)):
+            self._prop("k_candles", self.tomb + q, float(self.rng.uniform(0, 6.28)))
+            self.point_lights.append(("candle", self.tomb + q + glm.vec3(0, 0.55, 0)))
+        # fires down the colonnade, and beside the throne
+        for q in (glm.vec3(-6.0, 0, -16.0), glm.vec3(6.0, 0, -16.0), glm.vec3(-6.0, 0, 0.0), glm.vec3(6.0, 0, 0.0),
+                  glm.vec3(-4.5, 0, 19.0), glm.vec3(4.5, 0, 19.0)):
+            q = sc + q
+            self._prop("k_brazier", q, 0.0, 1.4, block=0.95)
+            self.fires.append(q + glm.vec3(0, 1.55, 0))
+            self.point_lights.append(("fire", q + glm.vec3(0, 2.2, 0)))
+        self.banners = []
+
+    # ---- THE GRAND STAIR: Margam Castle's staircase, 1.5 times ----------------------------
+    def _build_stair_hall(self):
+        C = self.centre
+        hc = C(11, 4)
+        doors = [(hc.x + 9.5, hc.x + 12.0, hc.z + 6.3, hc.z + 9.7, 0.0)]
+        self.stair = st = BigRoom(self, "k_stair", hc, math.pi, 1.5, 0.0, (0.3, 0.28, 0.26), (12.0, 12.0), doors)
+        self.big.append(st)
+        self.add("bricks", M.transform(M.box(24, 0.3, 24, uv_scale=0.1), T(hc.x, -0.3, hc.z)))
+        for by in (-2.0, 2.0):                             # braziers flanking the foot of the stair
+            q = st.point(-4.2, by, 0.15)
+            self._prop("k_brazier", q, 0.0, 1.4, block=0.95)
+            self.fires.append(q + glm.vec3(0, 1.55, 0))
+            self.point_lights.append(("fire", q + glm.vec3(0, 2.2, 0)))
+        for by in (-4.5, 4.5):                             # and up on the gallery
+            q = st.point(6.0, by, 4.5 * 1.5)
+            self._prop("k_brazier", q, 0.0, 1.2)
+            self.fires.append(q + glm.vec3(0, 1.35, 0))
             self.point_lights.append(("fire", q + glm.vec3(0, 2.0, 0)))
-        for my in (-4.5, 4.5):                             # and up on the gallery
-            q = at(6.0, my, 4.5)
-            self._prop("k_brazier", q, 0.0, 1.1)
-            self.fires.append(q + glm.vec3(0, 1.25, 0))
-            self.point_lights.append(("fire", q + glm.vec3(0, 1.8, 0)))
-        ch = glm.vec3(H.x + 0.5, 9.5, H.z + 0.5)            # a chandelier hangs in the stairwell
-        self._prop("k_chandelier", ch, 0.0, 2.0, tint=(0.6, 0.55, 0.5))
-        self.add("iron", M.segment(ch + glm.vec3(0, 2.6, 0), glm.vec3(ch.x, 17.5, ch.z), 0.05, 0.05, 5))
-        self.point_lights.append(("chandelier", ch + glm.vec3(0, 0.6, 0)))
-        q = at(6.5, 0.0, 4.5)
+        ch = st.point(0.5, 0.5, 14.0)                      # a chandelier hangs in the stairwell
+        self._prop("k_chandelier", ch, 0.0, 2.6, tint=(0.6, 0.55, 0.5))
+        self.add("iron", M.segment(ch + glm.vec3(0, 3.4, 0), glm.vec3(ch.x, 27.0, ch.z), 0.06, 0.06, 5))
+        self.point_lights.append(("chandelier", ch + glm.vec3(0, 0.8, 0)))
+        q = st.point(6.5, 0.0, 4.1 * 1.5)
         self.items.append(Item("battery", q))               # lantern oil, for those who climb
 
-    def in_hall(self, x, z):
-        return self.cells.get(self.cell_of(x, z)) == "s"
+    # ---- where can you stand? -----------------------------------------------------------
+    def big_at(self, x, z):
+        for b in self.big:
+            if b.inside(x, z):
+                return b
+        return None
 
-    def hall_floors(self, x, z):
-        """The floor heights (sorted, low to high) in the 25 cm column under (x, z)."""
-        H = self.hall
-        for dx, dz in ((4.0, -8.0), (8.0, -4.0)):            # the two doorways cut through its walls
-            ex, ez = x - (H.x + dx), z - (H.z + dz)
-            along, across = (abs(ex), abs(ez)) if dz else (abs(ez), abs(ex))
-            if along < 1.3 and across < 1.7:
-                return [0.0]
-        i = int(round((z - self.hall.z - self.hall_x0) / self.hall_step))      # model x = game z
-        j = int(round((x - self.hall.x - self.hall_x0) / self.hall_step))      # model y = game x
-        n = self.hall_F.shape[0]
-        if not (0 <= i < n and 0 <= j < n):
-            return []
-        col = self.hall_F[i, j]
-        return [float(f) for f in col if f == f]
-
-    def hall_floor_at(self, x, z, y):
-        """The floor you stand on at (x, z) when you were at height y: the highest one you
-        can reach (at most a stair-step above you)."""
-        fl = self.hall_floors(x, z)
-        below = [f for f in fl if f <= y + 0.6]
-        return max(below) if below else (min(fl) if fl else 0.0)
+    def floors_at(self, x, z):
+        b = self.big_at(x, z)
+        if b is not None:
+            return b.floors(x, z)
+        return [0.0] if self.cell_of(x, z) in self.cells else []
 
     def step_ok(self, old, new):
-        """Inside the grand stair: may the wraith move from old to new?  Only if there is a
-        floor there within a step up (0.6 m) or a short drop (1.3 m) - balustrades, pillars,
+        """In the big rooms: may the wraith move from old to new?  Only if there is a floor
+        there within a step up (0.6 m) or a short drop (1.3 m) - balustrades, pillars,
         the stair's sides and the scanned walls all stop you."""
-        if not self.in_hall(new.x, new.z):
+        if self.big_at(new.x, new.z) is None and self.big_at(old.x, old.z) is None:
             return True
         d = glm.vec3(new.x - old.x, 0, new.z - old.z)
         probes = [new]
         if glm.length(d) > 1e-5:
             probes.append(new + glm.normalize(d) * 0.3)
         for q in probes:
-            if not any(old.y - 1.3 <= f <= old.y + 0.6 for f in self.hall_floors(q.x, q.z)):
+            if not any(old.y - 1.3 <= f <= old.y + 0.6 for f in self.floors_at(q.x, q.z)):
                 return False
         return True
 
@@ -522,8 +608,9 @@ class KeepWorld(World):
         return 0.0 * x
 
     def walk_height(self, x, z, y=None):
-        if self.in_hall(x, z):                                   # the grand stair: treads and galleries
-            return self.hall_floor_at(x, z, 0.0 if y is None else y)
+        b = self.big_at(x, z)
+        if b is not None:                                        # the big rooms: treads and galleries
+            return b.floor_at(x, z, 0.0 if y is None else y)
         return 0.0
 
     def in_water(self, x, z):
@@ -548,6 +635,13 @@ class KeepWorld(World):
             return False
         if {(r, c), (r + dr, c + dc)} == set(HEART_DOOR) and self.gate_open < 0.6:
             return True                                   # the iron bars before the heart
+        if here in BIG or there in BIG:                   # only through the planned doorways
+            q = self.centre(r, c)
+            at = (q.x if dr else q.z) + lateral
+            for along, half, cond in self.special.get(frozenset(((r, c), (r + dr, c + dc))), ()):
+                if abs(at - along) < half and (cond is None or cond()):
+                    return False
+            return True
         return abs(lateral) > DOOR_HALF
 
     def collide(self, pos, radius):
@@ -563,6 +657,8 @@ class KeepWorld(World):
             z = min(max(z, q.z - CELL / 2 + MARGIN), q.z + CELL / 2 - MARGIN)
         q = self.centre(r, c)
         m = MARGIN + radius
+        if self.cells[(r, c)] in "ps":                    # a big room: its floors decide (step_ok)
+            return World.collide(self, glm.vec3(x, pos.y, z), radius)
         if self._blocked_edge(r, c, 0, 1, z - q.z):
             x = min(x, q.x + CELL / 2 - m)
         if self._blocked_edge(r, c, 0, -1, z - q.z):
@@ -582,7 +678,8 @@ class KeepWorld(World):
         for (r, c), room in self.cells.items():
             for dr, dc in ((0, 1), (1, 0), (0, -1), (-1, 0)):
                 other = self.cells.get((r + dr, c + dc))
-                if other is None or other == room or {(r, c), (r + dr, c + dc)} == set(HEART_DOOR):
+                if other is None or other == room or {(r, c), (r + dr, c + dc)} == set(HEART_DOOR) \
+                        or room in BIG or (other or "#") in BIG:
                     continue
                 a, b = self.centre(r, c), self.centre(r + dr, c + dc)
                 p = glm.vec3(a)
@@ -596,26 +693,39 @@ class KeepWorld(World):
         return bad
 
     def camera_blocked(self, pts):
-        """The camera may not go into the rock, past a wall, or up into the vault."""
+        """The camera may not go into the rock, through a wall or a pillar, or up into a vault:
+        in the big rooms a point is solid where there is no floor under it (walls, pillars,
+        balustrades); in the kit the walls lean in as they rise into the vault."""
         pts = np.asarray(pts, float)
         out = np.zeros(len(pts), bool)
         for k, (x, y, z) in enumerate(pts):
-            if y > (17.0 if self.in_hall(x, z) else WALL_H - 1.4):     # (the stair hall is 19 m high)
-                out[k] = True
+            b = self.big_at(x, z)
+            if b is not None:
+                fl = b.floors(x, z)
+                out[k] = (not fl) or y < fl[0] + 0.15 or y > 26.0
                 continue
             r, c = self.cell_of(x, z)
-            if (r, c) not in self.cells:
+            room = self.cells.get((r, c))
+            if room is None:
                 out[k] = True
                 continue
             q = self.centre(r, c)
-            lim = CELL / 2 - 0.9
-            if ((x - q.x > lim and (r, c + 1) not in self.cells) or (q.x - x > lim and (r, c - 1) not in self.cells)
-                    or (z - q.z > lim and (r - 1, c) not in self.cells) or (q.z - z > lim and (r + 1, c) not in self.cells)):
+            if room in "vy":
+                top, lim = (14.0, CELL / 2 - 0.6) if room == "v" else (30.0, CELL / 2 - 0.3)
+            else:
+                top = WALL_H - 1.6
+                lim = CELL / 2 - WALL_IN - 0.35 - max(0.0, y - 4.0) * 0.35       # the vault leans in
+            if y > top:
+                out[k] = True
+                continue
+            def wall(dr, dc, d, lateral):
+                return d > lim and self._blocked_edge(r, c, dr, dc, lateral)
+            if (wall(0, 1, x - q.x, z - q.z) or wall(0, -1, q.x - x, z - q.z)
+                    or wall(-1, 0, z - q.z, x - q.x) or wall(1, 0, q.z - z, x - q.x)):
                 out[k] = True
         return out
 
 
-# ======================================================================
 def paint_portrait():
     """Lord Edric Vane, in oils: a dark hall, a tall figure in a black cloak, a pale
     narrow face under a circlet - and in his hand, the SAME old lantern the wraith
@@ -724,6 +834,7 @@ class KeepGame:
     def update(self, dt):
         g, w = self.game, self.world
         p = g.player.pos
+        w.update_gate(dt, p, g.sound)
         self._speak(dt)
         for tip in w.torches:                              # the wall torches burn
             if glm.length(tip - p) < 22 and g.rng.random() < dt * 22:
