@@ -179,31 +179,32 @@ def main():
         frames(12)
         game.camera.yaw = yaw
 
-    stand_cell(23, 4, 0.0)
+    stand_cell(16, 7, 0.0)
     shot("15_keep_gate_hall")
-    stand_cell(19, 4, 0.0)
-    shot("16_keep_throne_hall")
-    # the walls must hold: walking into rock leaves you on the floor
-    q = w.centre(19, 2)
-    out = w.collide(glm.vec3(q.x - 3.0, 0, q.z), 0.3)
+    stand_cell(13, 7, 0.0)
+    shot("16_keep_great_hall")
+    # every doorway must let you through; the walls must hold
+    assert not w.door_test(), "blocked doorways: %s" % w.door_test()
+    q = w.centre(11, 5)
+    out = w.collide(glm.vec3(q.x - keep.CELL * 0.75, 0, q.z), 0.3)
     assert w.room_at(out.x, out.z) is not None, "the keep's walls must stop the wraith"
     # the bars before the heart hold until both flames are taken
     a, b = keep.HEART_DOOR
-    before = w.collide(w.centre(*a) + glm.vec3(0, 0, 1.9), 0.3)          # a step towards the bars
-    assert before.z < w.centre(*a).z + 1.5, "the heart must be barred at first"
+    before = w.collide(w.centre(*a) + glm.vec3(0, 0, keep.CELL / 2 - 0.1), 0.3)    # a step towards the bars
+    assert before.z < w.centre(*a).z + keep.CELL / 2 - 0.3, "the heart must be barred at first"
     for n in ("elinor", "wren"):
         f = k.flames[n]
         game.player.pos = glm.vec3(f.x + 0.5, 0, f.z)
         frames(3)
     assert len(k.taken) == 2 and w.gate_unlocked, "taking both flames must open the way to the heart"
-    stand_cell(12, 17, -1.6)
+    stand_cell(6, 10, -1.6)
     shot("17_keep_dungeon")
-    stand_cell(7, 6, -1.57)
+    stand_cell(6, 5, -1.57)
     shot("18_keep_tunnels")
     frames(80)
     # the finale: reach the altar, wait for the spirit's words, choose
     hc = w.heart_centre
-    game.player.pos = glm.vec3(hc.x, 0, hc.z - 4.0)
+    game.player.pos = glm.vec3(hc.x, 0, hc.z - 6.0)
     game.camera.yaw, game.camera.pitch = 0.0, 0.0
     frames(10)
     assert k.finale is not None, "reaching the altar must start the finale"

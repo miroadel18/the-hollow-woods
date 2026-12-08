@@ -945,10 +945,10 @@ class Game:
                 lights.append((p, (0.75 * f, 1.0 * f, 0.8 * f), 16.0))
             elif name == "chandelier":                   # Chapter III: the throne hall's candles
                 f = 1.0 + 0.12 * math.sin(t * 9 + p.x) * math.sin(t * 3.1)
-                lights.append((p, (1.7 * f, 1.0 * f, 0.4 * f), 14.0))
+                lights.append((p, (1.9 * f, 1.1 * f, 0.45 * f), 24.0))
             elif name == "walltorch":                    # Chapter III: torches on the keep's walls
                 f = 1.0 + 0.2 * math.sin(t * 11.0 + p.x) * math.sin(t * 4.3 + p.z) + 0.07 * math.sin(t * 27 + p.z)
-                lights.append((p, (2.0 * f, 0.95 * f, 0.3 * f), 9.0))
+                lights.append((p, (2.1 * f, 1.0 * f, 0.32 * f), 15.0))
             elif name == "fire":
                 f = 1.0 + 0.22 * math.sin(t * 9.0) * math.sin(t * 3.3 + 1.0) + 0.1 * math.sin(t * 23)
                 lights.append((p, (2.6 * f, 1.25 * f, 0.45 * f), 15.0))

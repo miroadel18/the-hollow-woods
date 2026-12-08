@@ -250,7 +250,7 @@ def _tower(w, c):
     door_dir = max(((1, 0), (-1, 0), (0, 1), (0, -1)), key=lambda d: d[0] * to_path.x + d[1] * to_path.z)
     yaw = math.atan2(door_dir[0], door_dir[1])                       # local +z = towards the door
     y0 = w.ground(c.x, c.z)
-    H = keep.WALL_H
+    H = keep.KIT_H
     base = glm.rotate(T(c.x, y0, c.z), yaw, UP)
     tint = (0.6, 0.6, 0.64)
     for level in (0, 1):
@@ -262,7 +262,7 @@ def _tower(w, c):
                     if (n[0] and n[0] * cx < 0) or (n[1] and n[1] * cz < 0):
                         continue                                         # an inner edge: no wall
                     e = glm.vec3(cx + n[0] * 2.0, 0, cz + n[1] * 2.0)
-                    o = e - glm.vec3(n[0], 0, n[1]) * keep.WALL_IN
+                    o = e - glm.vec3(n[0], 0, n[1]) * keep.KIT_IN
                     door = level == 0 and n == (0, 1) and cx == -2       # the way in
                     window = level == 1 and n == (0, -1) and cx == 2     # the empty window
                     if door or window:
