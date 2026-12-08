@@ -179,8 +179,18 @@ def main():
         frames(12)
         game.camera.yaw = yaw
 
-    stand_cell(16, 7, 0.0)
+    stand_cell(19, 7, 0.0)
     shot("15_keep_gate_hall")
+    # the grand stair (a scanned room): you can climb it, and its balustrades stop you
+    H = w.hall
+    game.player.pos = glm.vec3(H.x + 0.5, 0.1, H.z - 5.8)
+    game.camera.yaw, game.camera.pitch = 0.0, 0.35
+    frames(12)
+    game.camera.yaw, game.camera.pitch = 0.0, 0.35
+    shot("15b_keep_grand_stair")
+    assert abs(w.walk_height(H.x + 0.5, H.z + 5.6, 4.0) - 4.1) < 0.3, "the stair must reach the landing"
+    assert not w.step_ok(glm.vec3(H.x + 0.5, 0.1, H.z - 1.0), glm.vec3(H.x + 0.5, 0.1, H.z + 1.0)), \
+        "the stair's side must stop you"
     stand_cell(13, 7, 0.0)
     shot("16_keep_great_hall")
     # every doorway must let you through; the walls must hold

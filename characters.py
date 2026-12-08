@@ -296,6 +296,14 @@ class Player(Wraith):
             wish = glm.normalize(wish)
             new = self.pos + wish * speed * dt
             new = world.collide(new, 0.3)
+            step_ok = getattr(world, "step_ok", None)          # (the keep's scanned stair hall)
+            if step_ok is not None and not step_ok(self.pos, new):
+                for cand in (glm.vec3(new.x, self.pos.y, self.pos.z), glm.vec3(self.pos.x, self.pos.y, new.z)):
+                    if step_ok(self.pos, cand):                # slide along the balustrade / wall
+                        new = cand
+                        break
+                else:
+                    new = glm.vec3(self.pos)
             self.pos = glm.vec3(new.x, world.walk_height(new.x, new.z, self.pos.y), new.z)
             self.phase += dt * speed * 1.5                      # hover/bob rhythm
         old_mv = self.moving

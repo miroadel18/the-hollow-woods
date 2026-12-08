@@ -8,6 +8,7 @@
                       Z up, before scaling); can be given several times
     --target N        reduce to about N triangles (Decimate modifier)
     --height H        scale the model so it is H metres tall
+    --islands N       delete loose floating parts with fewer than N vertices (after welding)
     --origin base|top|centre   where (0,0,0) goes: the middle of the bottom, of the top,
                       or the centre of the bounding box
 
@@ -73,6 +74,29 @@ if target and tris > target:
     bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.mesh.remove_doubles(threshold=diag * 2e-4)
     bpy.ops.object.mode_set(mode="OBJECT")
+    tris = sum(len(p.vertices) - 2 for p in obj.data.polygons)
+if opt.get("islands"):
+    # delete small FLOATING pieces (scan noise; e.g. the paper poppies hung in the Margam
+    # staircase): every loose part with fewer than N vertices
+    import bmesh
+    bm = bmesh.new(); bm.from_mesh(obj.data); bm.verts.ensure_lookup_table()
+    seen, gone, limit = set(), [], int(opt["islands"])
+    for v0 in bm.verts:
+        if v0.index in seen:
+            continue
+        part, stack = [], [v0]
+        seen.add(v0.index)
+        while stack:
+            v = stack.pop(); part.append(v)
+            for e in v.link_edges:
+                o = e.other_vert(v)
+                if o.index not in seen:
+                    seen.add(o.index); stack.append(o)
+        if len(part) < limit:
+            gone += part
+    bmesh.ops.delete(bm, geom=gone, context="VERTS")
+    bm.to_mesh(obj.data); bm.free()
+    print("PREP islands removed", len(gone), "vertices")
     tris = sum(len(p.vertices) - 2 for p in obj.data.polygons)
 if target and tris > target:
     d = obj.modifiers.new("dec", "DECIMATE"); d.ratio = target / tris; d.use_collapse_triangulate = True

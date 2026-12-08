@@ -183,7 +183,7 @@ def make_bank(seed=7):
 # ----------------------------------------------------------------------
 # playback
 # ----------------------------------------------------------------------
-LOOPS = ("wind", "drone", "rumble", "cloth")
+LOOPS = ("wind", "drone", "rumble", "cloth", "fire", "castle")
 
 
 class Audio:
@@ -199,13 +199,16 @@ class Audio:
         # REAL RECORDINGS replace synthesised sounds when they are there
         # (resources/sounds, made by tools/prepare_sounds.py from CC0 recordings)
         folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "resources", "sounds")
-        for name in ("wind", "rumble", "creak", "gust"):
+        for name in ("wind", "rumble", "creak", "gust", "whisper", "roar", "swoosh", "hit", "chime",
+                     "gate", "screech", "fire", "castle"):
             path = os.path.join(folder, name + ".wav")
             if os.path.exists(path):
                 import wave
                 with wave.open(path) as f:
                     data = np.frombuffer(f.readframes(f.getnframes()), np.int16).astype(np.float32) / 32768
                 bank[name] = data
+        for name in ("fire", "castle"):                 # recordings only: silent if missing
+            bank.setdefault(name, np.zeros(RATE, np.float32))
         self.sounds = {name: self._to_sound(data) for name, data in bank.items()}
         self.loop_channels = {}
         for k, name in enumerate(LOOPS):

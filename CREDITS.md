@@ -49,3 +49,20 @@ blocks, old planks, rusty metal, snow, mud (resources/textures_hd).
 Sounds: OpenGameArt (https://opengameart.org), CC0 - storm wind ("Storm Arwen 2022"), wind gust,
 tree creak, low rumbling (made into loops by tools/prepare_sounds.py).
 Everything else (characters, trees, terrain, textures, shaders, sounds) was made for this project.
+
+## Added 8 Dec (Chapter III grand stair, real sound effects)
+
+- **Margam Castle - The Staircase** by Greenhatch Group (laser scan for Swansea University),
+  Sketchfab, CC-BY 4.0 - https://sketchfab.com/3d-models/margam-castle-the-staircase-770a8fe596554330ac6cdc193cf0ff5b
+  (reduced to 170k triangles, floating poppies removed, two doorways cut: assets/k_stair)
+
+Sound effects from Freesound, all **CC0** (public domain), picked by Miro:
+- Ghost Whispers - Litruv - https://freesound.org/s/175944/  (whisper)
+- blob monster type roar - HecticFace455 - https://freesound.org/s/580104/  (roar)
+- Spectral Ghost Whisper Breeze Whoosh - brktkrgll - https://freesound.org/s/856169/  (swoosh)
+- Clothed Body Hit 1 - Flem0527 - https://freesound.org/s/629977/  (hit)
+- Fantasy_ui_Button_5 - ZenithInfinitiveStudios - https://freesound.org/s/376749/  (chime: a soul flame taken)
+- cemeterygate6 - celadon_noise - https://freesound.org/s/399456/  (gate)
+- maple fire - Nivatius - https://freesound.org/s/519520/  (fire loop near torches)
+- Dark ambience/atmosphere - cave, dungeon echo - Darklitstudio - https://freesound.org/s/816416/  (castle loop)
+- Tram passing Recording 43 - naved_fardeen_khan - https://freesound.org/s/838600/  (wheel screech on the ride)

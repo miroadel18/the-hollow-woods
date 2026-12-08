@@ -21,6 +21,7 @@ both lifts the iron bars before the heart.  At the heart the spirit tells the wr
 it really is, asks one last riddle, and the wraith chooses how the story ends.
 """
 import math
+import os
 
 import glm
 import numpy as np
@@ -41,6 +42,7 @@ WALL_IN = KIT_IN * S
 DOOR_HALF = 1.2          # half the width you can pass through a doorway arch (3 m arches)
 MARGIN = 0.55            # how close to a wall's foot you can float
 
+#  s THE GRAND STAIR (a real scanned room: Margam Castle's staircase, see _build_stair_hall)
 #  g gate hall    c corridor    t THE GREAT HALL (throne)    b banquet hall    a archways
 #  e Elinor's chapel    k gallery    d the dungeon    u the way down    h THE HEART
 MAP = [
@@ -58,12 +60,15 @@ MAP = [
     "#bbb#ttttt#ee######",
     "#####ttttt#########",
     "#####ttttt#########",
-    "#######c###########",
+    "#########c#########",
+    "######ss#c#########",
+    "######sscc#########",
+    "#######g###########",
     "######ggg##########",
     "######ggg##########",
     "###################",
 ]
-ROOM_NAMES = {"g": "the gate hall", "c": "the corridor", "t": "the great hall", "b": "the banquet hall",
+ROOM_NAMES = {"g": "the gate hall", "s": "the grand stair", "c": "the corridor", "t": "the great hall", "b": "the banquet hall",
               "a": "an archway", "e": "Elinor's chapel", "k": "the gallery", "d": "the dungeon",
               "u": "the way down", "h": "the heart"}
 HEART_DOOR = ((4, 2), (3, 2))           # the doorway into the heart: barred until both flames are taken
@@ -193,6 +198,8 @@ class KeepWorld(World):
         big = glm.vec3(S)
         done = set()
         for (r, c), room in self.cells.items():
+            if room == "s":                       # the grand stair is ONE scanned model (no kit pieces)
+                continue
             p = self.centre(r, c)
             floor = "dirt" if room == "u" else "floor"
             self._piece(floor, glm.scale(T(p.x, (-0.14 if floor == "floor" else -0.08) * S, p.z), big))
@@ -270,20 +277,23 @@ class KeepWorld(World):
         C = self.centre
         H2 = CELL / 2
         # ---- the gate hall: the great doors you came in by ----------------------------------
-        g0 = C(16, 7)
+        g0 = C(19, 7)
         self._prop("k_gateway", g0 + glm.vec3(0, 0, -H2 + 1.6), 0.0, 1.5, tint=(0.7, 0.68, 0.66))
-        for r in (15, 16):
+        for r in (18, 19):
             self._wall_torch(r, 6, (-1, 0))
             self._wall_torch(r, 8, (1, 0))
         for sx in (-1, 1):
-            q = C(15, 7) + glm.vec3(sx * 5.0, 0, 1.0)
+            q = C(18, 7) + glm.vec3(sx * 5.0, 0, 1.0)
             self._prop("k_brazier", q, 0.0, 1.3, block=0.9)
             self.fires.append(q + glm.vec3(0, 1.45, 0))
             self.point_lights.append(("fire", q + glm.vec3(0, 2.0, 0)))
-        self._web(C(16, 6) + glm.vec3(-2.5, 6.5, -2.5), 0.8)
+        self._web(C(19, 6) + glm.vec3(-2.5, 6.5, -2.5), 0.8)
+        # ---- the grand stair -------------------------------------------------------------
+        self._build_stair_hall()
         # ---- the corridor ---------------------------------------------------------------
-        self._wall_torch(14, 7, (1, 0))
-        self._wall_torch(14, 7, (-1, 0))
+        self._wall_torch(14, 9, (1, 0))
+        self._wall_torch(14, 9, (-1, 0))
+        self._wall_torch(16, 8, (0, -1))
         # ---- THE GREAT HALL: pillars, a red carpet, the throne on its dais, the portrait ----
         top = C(9, 7)
         north = top.z + H2
@@ -387,9 +397,84 @@ class KeepWorld(World):
         self.spirit = hc + glm.vec3(0, 3.6, 0)
         self.point_lights.insert(0, ("spirit", self.spirit))          # the spirit's own pale light
         for q in (C(13, 5) + glm.vec3(-1.5, 0, 1.5), C(11, 1) + glm.vec3(-1.5, 0, 1.5), C(8, 10),
-                  C(11, 12), C(6, 5), C(15, 8) + glm.vec3(2.0, 0, 1.0)):
+                  C(11, 12), C(6, 5), C(16, 9) + glm.vec3(2.0, 0, 1.0)):
             self.items.append(Item("battery", glm.vec3(q.x, 0.0, q.z)))           # lantern oil
         self.heart_centre = hc
+
+    def _build_stair_hall(self):
+        """THE GRAND STAIR: a real room - Margam Castle's gothic staircase, laser-scanned
+        (Sketchfab, CC-BY Greenhatch Group), reduced in Blender to 170k triangles with two
+        doorways cut through its walls (tools/blender/prep_model.py).  Its daylight colours
+        are darkened by a tint; the braziers, a chandelier and the lantern light it.
+        WHERE YOU CAN STAND comes from assets/k_stair/floors.npz (tools/blender/bake_floors.py):
+        for every 25 cm column, the heights of the floors, treads and galleries in it."""
+        C = self.centre
+        self.hall = (C(15, 6) + C(16, 7)) * 0.5
+        H = self.hall
+        # the model's +x (where the stair climbs) points north (+z): game (x, z) = H + (model y, model x)
+        self._prop("k_stair", H, -math.pi / 2, 1.0, tint=(0.2, 0.185, 0.17))
+        d = np.load(os.path.join(models.ASSETS, "k_stair", "floors.npz"))
+        self.hall_F, self.hall_x0, self.hall_step = d["floors"], float(d["x0"]), float(d["step"])
+        # a dark slab under it (the minimap; nothing shows through the doorway cuts)
+        self.add("bricks", M.transform(M.box(2 * CELL, 0.3, 2 * CELL, uv_scale=0.25), T(H.x, -0.2, H.z)))
+        at = lambda mx, my, up=0.0: glm.vec3(H.x + my, self.hall_floor_at(H.x + my, H.z + mx, up + 0.5), H.z + mx)
+        for my in (-3.2, 3.4):                             # braziers at the foot of the stair
+            q = at(-5.2, my)
+            self._prop("k_brazier", q, 0.0, 1.3, block=0.9)
+            self.fires.append(q + glm.vec3(0, 1.45, 0))
+            self.point_lights.append(("fire", q + glm.vec3(0, 2.0, 0)))
+        for my in (-4.5, 4.5):                             # and up on the gallery
+            q = at(6.0, my, 4.5)
+            self._prop("k_brazier", q, 0.0, 1.1)
+            self.fires.append(q + glm.vec3(0, 1.25, 0))
+            self.point_lights.append(("fire", q + glm.vec3(0, 1.8, 0)))
+        ch = glm.vec3(H.x + 0.5, 9.5, H.z + 0.5)            # a chandelier hangs in the stairwell
+        self._prop("k_chandelier", ch, 0.0, 2.0, tint=(0.6, 0.55, 0.5))
+        self.add("iron", M.segment(ch + glm.vec3(0, 2.6, 0), glm.vec3(ch.x, 17.5, ch.z), 0.05, 0.05, 5))
+        self.point_lights.append(("chandelier", ch + glm.vec3(0, 0.6, 0)))
+        q = at(6.5, 0.0, 4.5)
+        self.items.append(Item("battery", q))               # lantern oil, for those who climb
+
+    def in_hall(self, x, z):
+        return self.cells.get(self.cell_of(x, z)) == "s"
+
+    def hall_floors(self, x, z):
+        """The floor heights (sorted, low to high) in the 25 cm column under (x, z)."""
+        H = self.hall
+        for dx, dz in ((4.0, -8.0), (8.0, -4.0)):            # the two doorways cut through its walls
+            ex, ez = x - (H.x + dx), z - (H.z + dz)
+            along, across = (abs(ex), abs(ez)) if dz else (abs(ez), abs(ex))
+            if along < 1.3 and across < 1.7:
+                return [0.0]
+        i = int(round((z - self.hall.z - self.hall_x0) / self.hall_step))      # model x = game z
+        j = int(round((x - self.hall.x - self.hall_x0) / self.hall_step))      # model y = game x
+        n = self.hall_F.shape[0]
+        if not (0 <= i < n and 0 <= j < n):
+            return []
+        col = self.hall_F[i, j]
+        return [float(f) for f in col if f == f]
+
+    def hall_floor_at(self, x, z, y):
+        """The floor you stand on at (x, z) when you were at height y: the highest one you
+        can reach (at most a stair-step above you)."""
+        fl = self.hall_floors(x, z)
+        below = [f for f in fl if f <= y + 0.6]
+        return max(below) if below else (min(fl) if fl else 0.0)
+
+    def step_ok(self, old, new):
+        """Inside the grand stair: may the wraith move from old to new?  Only if there is a
+        floor there within a step up (0.6 m) or a short drop (1.3 m) - balustrades, pillars,
+        the stair's sides and the scanned walls all stop you."""
+        if not self.in_hall(new.x, new.z):
+            return True
+        d = glm.vec3(new.x - old.x, 0, new.z - old.z)
+        probes = [new]
+        if glm.length(d) > 1e-5:
+            probes.append(new + glm.normalize(d) * 0.3)
+        for q in probes:
+            if not any(old.y - 1.3 <= f <= old.y + 0.6 for f in self.hall_floors(q.x, q.z)):
+                return False
+        return True
 
     def _build_roots(self, hc):
         """THE GREATER SPIRIT has no body: it is the OLD WOOD itself.  Its roots break
@@ -437,6 +522,8 @@ class KeepWorld(World):
         return 0.0 * x
 
     def walk_height(self, x, z, y=None):
+        if self.in_hall(x, z):                                   # the grand stair: treads and galleries
+            return self.hall_floor_at(x, z, 0.0 if y is None else y)
         return 0.0
 
     def in_water(self, x, z):
@@ -513,7 +600,7 @@ class KeepWorld(World):
         pts = np.asarray(pts, float)
         out = np.zeros(len(pts), bool)
         for k, (x, y, z) in enumerate(pts):
-            if y > WALL_H - 1.4:
+            if y > (17.0 if self.in_hall(x, z) else WALL_H - 1.4):     # (the stair hall is 19 m high)
                 out[k] = True
                 continue
             r, c = self.cell_of(x, z)

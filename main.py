@@ -1227,9 +1227,23 @@ class Game:
             a.set_loop("cloth", 0.05 + 0.025 * v, dt, 4.0)
             burst = self.ride.burst[0] < self.ride.s < self.ride.burst[1]
             a.set_loop("rumble", 0.6 if burst else 0.0, dt, 1.0)
+        # fire: torches and braziers crackle when you are near one (the cart's torches on the ride)
+        fire = 0.0
+        if playing:
+            for kind, q in self.world.point_lights:
+                if kind in ("walltorch", "fire", "torch"):
+                    d = glm.length(q - p.pos)
+                    fire = max(fire, 1.0 / (1.0 + (d / 4.0) ** 2))
+        a.set_loop("fire", 0.55 * fire, dt, 3.0)
+        # inside the keep: a dark, echoing ambience; the outside wind is only a draught
+        if self.keep is not None:
+            a.set_loop("castle", 0.7 if playing else 0.25, dt, 0.5)
+            a.set_loop("wind", 0.05, dt)
+        else:
+            a.set_loop("castle", 0.0, dt, 0.5)
         # a gust of real wind now and then
         self._gust = getattr(self, "_gust", 8.0) - dt
-        if self._gust <= 0 and playing:
+        if self._gust <= 0 and playing and self.keep is None:      # (no gusts indoors)
             self._gust = float(self.rng.uniform(14, 35))       # random, rare
             self.sound("gust", 0.22 + 0.2 * s)
         # ghosts whisper now and then when they are near
