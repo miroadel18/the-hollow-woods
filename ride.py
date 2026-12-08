@@ -236,7 +236,9 @@ class RideWorld(World):
         if height is not None:
             scale = height / max(model.size.y, 1e-6)
         m = glm.scale(glm.rotate(T(pos.x, pos.y, pos.z), yaw, UP), glm.vec3(scale))
-        self.props.append(models.Prop(model, m, scale, tint, fog_scale, pos=glm.vec3(pos), yaw=yaw))
+        prop = models.Prop(model, m, scale, tint, fog_scale, pos=glm.vec3(pos), yaw=yaw)
+        prop.cast_shadow = name != "mtn_peak"                     # the spires stand far from the lantern
+        self.props.append(prop)
         return model
 
     def _in_collapse(self, s):
@@ -696,8 +698,10 @@ class Ride:
         mk = glm.scale(m, glm.vec3(self.cart_k))
         self.torches = [glm.vec3(mk * glm.vec4(sx * 0.68, 1.92, 0.15, 1)) for sx in (-1, 1)]
         self.torch = (self.torches[0] + self.torches[1]) * 0.5
-        for tip in self.torches:
-            fire(g.particles, rng, tip, vel, dt, self.torch_power)
+        for tip in self.torches:                         # warm sparks rising, like the soul flames' (but amber)
+            if rng.random() < dt * 30 * self.torch_power:
+                g.particles.emit(tip + glm.vec3(0, 0.1, 0), 1, (0.06, 0.04, 0.06), vel * 0.4 + glm.vec3(0, 0.9, 0),
+                                 (0.15, 0.3, 0.15), (1.0, 0.62, 0.22, 0.9), 0.7, 0.16)
         lights = [l for l in self.world.point_lights if l[0] != "torch"]
         lights.append(("torch", self.torch + glm.vec3(0, 0.2, 0)))
         self.world.point_lights = lights
@@ -752,11 +756,11 @@ class Ride:
             g.sound("gate", 0.8)
             self.bump_v += 0.5
         for piece in self.world.falling:
-            if piece["t"] < 0 and self.s > piece["s"] + 6.0:
+            if not piece.get("started") and self.s > piece["s"] + 6.0:     # (once per piece!)
                 piece["t"] = -piece["delay"] - 0.01
                 piece["started"] = True
                 g.sound("hit", 0.5, piece["centre"])
-                self.bump_v += 0.35
+                self.bump_v += 0.12                                     # a small jolt, not a jump
             if piece.get("started"):
                 piece["t"] += dt
         if self.burst[0] < self.s < self.burst[1]:
@@ -807,18 +811,10 @@ class Ride:
         for sx in (-1, 1):                                   # two short torches, on the left and right sides
             out.append(Part("cyl", glm.scale(T(sx * 0.68, 1.15, 0.15, m), glm.vec3(0.05, 0.62, 0.05)), "metal", (0.3, 0.28, 0.27)))
             out.append(Part("cyl", glm.scale(T(sx * 0.68, 1.74, 0.15, m), glm.vec3(0.2, 0.13, 0.2)), "metal", (0.3, 0.28, 0.27)))
-            fl = 1.0 + 0.12 * math.sin(t * 17 + sx) + 0.06 * math.sin(t * 31 + sx)
-            out.append(Part("sphere", glm.scale(T(sx * 0.68, 1.9, 0.15, m), glm.vec3(0.09, 0.16 * fl, 0.09) * (0.6 + 0.4 * k)),
-                            "white", (0, 0, 0), (1.5 * k, 0.6 * k, 0.1 * k)))   # amber core (blue = soul flames only)
-        # the LOST: two shadows ride with you, hunched in the cart's corners
-        cm2 = glm.scale(self.trailer_matrix(), glm.vec3(self.cart_k))
-        for sx, sz, ph in ((-0.25, 0.78, 0.0), (0.25, -0.78, 2.0)):
-            body = glm.rotate(T(sx, 0.3, sz, cm2), math.pi if sz > 0 else 0.0, UP)        # facing the wraith
-            body = glm.rotate(body, 0.2 + 0.05 * math.sin(t * 0.9 + ph), X)                 # bowed towards it
-            body = glm.scale(body, glm.vec3(0.62))
-            flow = (0.06, 1.55, (0.0, 0.05, -0.25))
-            for mesh, tex in Wraith.BODY:
-                out.append(Part(mesh, body, tex, (0.05, 0.05, 0.06), alpha=0.7, flow=flow))
+            # the flame: the SAME teardrop as the soul flames, but warm amber (blue = souls only)
+            fl = 1.0 + 0.12 * math.sin(t * 17 + sx) + 0.05 * math.sin(t * 29 + sx)
+            out.append(Part("sphere", glm.scale(T(sx * 0.68, 1.98, 0.15, m), glm.vec3(0.16, 0.34 * fl, 0.16) * (0.6 + 0.4 * k)),
+                            "white", (0, 0, 0), (2.2 * k, 0.95 * k, 0.2 * k)))
         return out
 
     def falling_matrix(self, piece):

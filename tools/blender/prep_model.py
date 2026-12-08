@@ -65,6 +65,16 @@ if opt["cut"]:
 tris = sum(len(p.vertices) - 2 for p in obj.data.polygons)
 target = int(opt.get("target", 0))
 if target and tris > target:
+    # WELD first: scanned models come in many pieces (split at texture seams); reduced
+    # separately, each piece shrinks on its own and cracks open between them
+    vs0 = [v.co for v in obj.data.vertices]
+    diag = (Vector((max(v.x for v in vs0), max(v.y for v in vs0), max(v.z for v in vs0))) -
+            Vector((min(v.x for v in vs0), min(v.y for v in vs0), min(v.z for v in vs0)))).length
+    bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.remove_doubles(threshold=diag * 2e-4)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    tris = sum(len(p.vertices) - 2 for p in obj.data.polygons)
+if target and tris > target:
     d = obj.modifiers.new("dec", "DECIMATE"); d.ratio = target / tris; d.use_collapse_triangulate = True
     bpy.ops.object.modifier_apply(modifier="dec")
 
