@@ -312,25 +312,17 @@ _IR = None
 
 
 def ghost(x, rate, pitch=0.92):
-    """Make a plain voice sound like a SPIRIT: a little deeper, a breath of whisper that
-    follows every word, and a long dark echo, as if it spoke from the stone all around."""
+    """Make a plain voice sound like a SPIRIT: a little deeper, with a soft echo around it,
+    as if it spoke from the stone all around."""
     global _IR
     R = 44100
     n_out = int(len(x) * (R / rate) / pitch)               # to 44.1 kHz and a touch deeper
     y = np.interp(np.linspace(0, len(x) - 1, n_out), np.arange(len(x)), x).astype(np.float32)
-    # the WHISPER: airy noise shaped by the voice's own loudness (a breath that speaks with it)
-    env = np.convolve(np.abs(y), np.ones(400) / 400, mode="same")
-    rng = np.random.default_rng(7)
-    air = rng.standard_normal(len(y)).astype(np.float32)
-    air = air - np.convolve(air, np.ones(6) / 6, mode="same")          # keep the hiss, drop the rumble
-    breath = air * env * 2.2
-    # soften the robot edge: a gentle low-pass on the voice itself
-    y = np.convolve(y, np.array([0.25, 0.5, 0.25], np.float32), mode="same")
-    dry = y + breath * 0.55
+    dry = y                                     # (no whisper-hiss: Miro, 10 Dec - "an ish sound")
     # the ECHO: a 2.2 s dark tail (decaying noise as an impulse response, by FFT)
     if _IR is None:
         t = np.arange(int(2.2 * R)) / R
-        ir = rng.standard_normal(len(t)).astype(np.float32) * np.exp(-t * 2.6)
+        ir = np.random.default_rng(7).standard_normal(len(t)).astype(np.float32) * np.exp(-t * 2.6)
         ir = np.convolve(ir, np.ones(12) / 12, mode="same")             # darker: no bright fizz
         ir[: int(0.02 * R)] = 0
         _IR = ir / np.sqrt((ir ** 2).sum())
@@ -339,5 +331,5 @@ def ghost(x, rate, pitch=0.92):
     wet = np.fft.irfft(np.fft.rfft(dry, size) * np.fft.rfft(_IR, size), size)[:n].astype(np.float32)
     out = np.zeros(n, np.float32)
     out[:len(dry)] += dry
-    out += wet * (0.5 * np.abs(dry).max() / (np.abs(wet).max() + 1e-6))
+    out += wet * (0.3 * np.abs(dry).max() / (np.abs(wet).max() + 1e-6))
     return out / (np.abs(out).max() + 1e-6) * 0.9
