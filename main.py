@@ -1341,11 +1341,13 @@ class Game:
             a.set_loop("wind", 0.0, dt)
             a.set_loop("drone", 0.0, dt)
             a.set_loop("rumble", 0.0, dt)
-            a.set_loop("cloth", 0.03 + 0.015 * v, dt, 4.0)
-            a.set_loop("ride_wind", 0.22 + 0.025 * v + 0.3 * s, dt)
-            a.set_loop("ride_rails", (0.12 + 0.05 * v) if v > 0.5 else 0.0, dt, 3.0)
-            a.set_loop("ride_creak", 0.45 * min(1.0, v / 6.0), dt, 2.0)
-            a.set_loop("ride_hum", 0.7 * getattr(self.ride, "hum", 0.0), dt, 0.8)
+            # while the SPIRIT speaks the cart's noise sinks low, so its words come through (Miro, 10 Dec)
+            d = 0.3 if a.voice.get_busy() else 1.0
+            a.set_loop("cloth", (0.03 + 0.015 * v) * d, dt, 4.0)
+            a.set_loop("ride_wind", (0.22 + 0.025 * v + 0.3 * s) * d, dt)
+            a.set_loop("ride_rails", ((0.12 + 0.05 * v) if v > 0.5 else 0.0) * d, dt, 3.0)
+            a.set_loop("ride_creak", 0.45 * min(1.0, v / 6.0) * d, dt, 2.0)
+            a.set_loop("ride_hum", 0.7 * getattr(self.ride, "hum", 0.0) * d, dt, 0.8)
         else:
             for name in ("ride_wind", "ride_rails", "ride_creak", "ride_hum"):
                 a.set_loop(name, 0.0, dt, 3.0)

@@ -356,4 +356,6 @@ def ghost(x, rate, pitch=0.92):
     out = np.zeros(n, np.float32)
     out[:len(dry)] += dry
     out += wet * (0.3 * np.abs(dry).max() / (np.abs(wet).max() + 1e-6))
-    return out / (np.abs(out).max() + 1e-6) * 0.9
+    out = out / (np.abs(out).max() + 1e-6)
+    out = np.tanh(out * 2.2) / np.tanh(2.2)          # LOUDER: the quiet syllables lifted, the peaks kept
+    return out * 0.95
