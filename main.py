@@ -1529,8 +1529,11 @@ class Game:
             off = glm.vec3(fp.x - p.pos.x, 0, fp.z - p.pos.z)
             d = max(glm.length(off), 1e-3)
             pos = p.pos + (off / d * R * 0.88 if d > R * 0.88 else off)
-            self.draw(self.meshes["sphere"], glm.scale(glm.translate(IDENTITY, pos + top), glm.vec3(2.6)),
-                      "white", emission=(0.5 * pulse, 0.8 * pulse, 1.4 * pulse))
+            self.draw(self.meshes["sphere"], glm.scale(glm.translate(IDENTITY, pos + top), glm.vec3(3.9)),
+                      "white", tint=(0.0, 0.0, 0.0))                  # a dark ring: seen on snow
+            self.draw(self.meshes["sphere"], glm.scale(glm.translate(IDENTITY, pos + top + glm.vec3(0, 2, 0)),
+                                                       glm.vec3(2.6)),
+                      "white", emission=(2.0 * pulse, 2.0 * pulse, 2.0 * pulse))   # white (Miro, 10 Dec)
         # Chapter II: the hidden flames too, as in Chapter I (the riddles were hard to follow - Miro)
         mere_flames = [self.mere.flame_pos(n) for n in self.mere.names if n not in self.mere.broken] \
             if self.mere is not None else []
@@ -1539,8 +1542,11 @@ class Game:
             off = glm.vec3(fp.x - p.pos.x, 0, fp.z - p.pos.z)
             d = max(glm.length(off), 1e-3)
             pos = p.pos + (off / d * R * 0.88 if d > R * 0.88 else off)
-            self.draw(self.meshes["sphere"], glm.scale(glm.translate(IDENTITY, pos + top), glm.vec3(2.6)),
-                      "white", emission=(0.5 * pulse, 0.8 * pulse, 1.4 * pulse))
+            self.draw(self.meshes["sphere"], glm.scale(glm.translate(IDENTITY, pos + top), glm.vec3(3.9)),
+                      "white", tint=(0.0, 0.0, 0.0))                  # a dark ring: seen on snow
+            self.draw(self.meshes["sphere"], glm.scale(glm.translate(IDENTITY, pos + top + glm.vec3(0, 2, 0)),
+                                                       glm.vec3(2.6)),
+                      "white", emission=(2.0 * pulse, 2.0 * pulse, 2.0 * pulse))   # white (Miro, 10 Dec)
         for it in w.items:
             if it.kind == "note" and not it.taken:
                 self.draw(self.meshes["box"], glm.scale(glm.translate(IDENTITY, it.pos + top), glm.vec3(1.2)),
