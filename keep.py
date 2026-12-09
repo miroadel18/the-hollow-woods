@@ -720,6 +720,17 @@ class KeepWorld(World):
         for wx, sx in ((wx_e - 0.05, 1), (wx_w + 0.05, -1)):
             for dz in (-2.4, 2.4):
                 self._wall_torch_at(glm.vec3(wx, 2.6, self.side_z + dz), (sx, 0))
+        # and down the length of the nave, on both walls (Miro: "torches on the walls")
+        self.nave_torch_z = []
+        for k in range(7):
+            z_ = z_a + 6.0 + k * (al - 3.0 - z_a - 6.0) / 6
+            if abs(z_ - self.side_z) < 5.0:
+                continue
+            self.nave_torch_z.append(z_)
+            for wx, sx in ((wx_e - 0.05, 1), (wx_w + 0.05, -1)):
+                self._wall_torch_at(glm.vec3(wx, 2.6 + fy, z_), (sx, 0))
+        for sx in (-1, 1):                                                  # either side of the throne
+            self._wall_torch_at(glm.vec3(ax + sx * 3.2, 2.9 + fy, top - 4.0), (sx, 0))
 
     # ---- THE GRAND STAIR: Margam Castle's staircase, 1.5 times ----------------------------
     def _build_stair_hall(self):
@@ -753,25 +764,31 @@ class KeepWorld(World):
         self.add("hall_floor", M.transform(M.box(x1 - xa + 0.8, 0.2, zn - zs, uv_scale=0.18), T(xm - 0.4, -0.1, (zs + zn) / 2)))
         self.add("hall_wall", M.transform(M.box(x1 - xa + 1.5, 0.8, zn - zs + 1.4, uv_scale=0.12), T(xm - 0.35, H + 0.4 - 0.8, (zs + zn) / 2)))
         d0, d1 = hc.z + 6.85, hc.z + 9.15                   # the doorway from the great hall
-        walls = [(xa - 0.4, x1 + 0.7, zn, zn + 0.7, 0.0, H), (xa - 0.4, x1 + 0.7, zs - 0.7, zs, 0.0, H),
+        walls = [(xa - 1.7, x1 + 0.7, zn, zn + 0.7, 0.0, H), (xa - 1.7, x1 + 0.7, zs - 0.7, zs, 0.0, H),
                  (x1, x1 + 0.7, zs, d0, 0.0, H), (x1, x1 + 0.7, d1, zn, 0.0, H), (x1, x1 + 0.7, d0, d1, 3.75, H)]
         for x0_, x1_, z0_, z1_, y0_, y1_ in walls:
             self.add("hall_wall", M.transform(M.box(x1_ - x0_, y1_ - y0_, z1_ - z0_, uv_scale=0.25),
                                               T((x0_ + x1_) / 2, (y0_ + y1_) / 2, (z0_ + z1_) / 2)))
             if y0_ == 0.0:
                 self.boxes.append((x0_, x1_, z0_, z1_))
-        for q in (glm.vec3(xm, 0, zs + 2.0), glm.vec3(xm, 0, zn - 2.0)):     # fires along the side walls
-            self._prop("k_brazier", q, 0.0, 1.5, block=1.0)
-            self.fires.append(q + glm.vec3(0, 1.65, 0))
-            self.point_lights.append(("fire", q + glm.vec3(0, 2.3, 0)))
-        for z_ in (c.z - 9.0, c.z - 1.0):                                    # torches on the end wall
+        # torches on the walls (Miro: no fire pits on the floor here): one on the south wall,
+        # two on the north, three along the end wall
+        self._wall_torch_at(glm.vec3(xm, 2.6, zs), (0, -1))
+        for x_ in (xm - 3.2, xm + 3.2):
+            self._wall_torch_at(glm.vec3(x_, 2.6, zn), (0, 1))
+        for z_ in (c.z - 11.0, c.z - 4.0, c.z + 3.0):
             self._wall_torch_at(glm.vec3(x1, 2.6, z_), (1, 0))
         ch = glm.vec3(xm, H - 5.5, c.z - 1.0)                                # and a chandelier
         self._prop("k_chandelier", ch, 0.0, 2.6, tint=(0.6, 0.55, 0.5))
         self.add("iron", M.segment(ch + glm.vec3(0, 3.3, 0), glm.vec3(ch.x, H, ch.z), 0.06, 0.06, 5))
         self.point_lights.append(("chandelier", ch + glm.vec3(0, 0.7, 0)))
-        for by in (-4.5, 4.5):                             # and up on the gallery
-            q = st.point(6.0, by, 4.5 * s)
+        # the blind arches at the head of the stair and under it: a shut oak door in each
+        # (Miro: "actual looking doors, even if they won't open")
+        for bx, by, y in ((7.66, 1.3, 8.1), (7.6, 1.35, 0.2)):
+            q = st.point(bx, by, y)
+            self._prop("k_door", q, math.pi / 2, 2.0, tint=(0.5, 0.45, 0.4))
+        for bx, by, y in ((6.25, 5.6, 9.0), (7.1, -5.1, 9.5)):   # and up on the gallery, in its corners
+            q = st.point(bx, by, y)
             self._prop("k_brazier", q, 0.0, 1.3)
             self.fires.append(q + glm.vec3(0, 1.45, 0))
             self.point_lights.append(("fire", q + glm.vec3(0, 2.1, 0)))
