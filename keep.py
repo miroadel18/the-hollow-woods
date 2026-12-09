@@ -212,6 +212,46 @@ class BigRoom:
         return max(below) if below else (min(fl) if fl else 0.0)
 
 
+class AutoDoor:
+    """A door that OPENS BY ITSELF when the wraith comes near and swings shut again after.
+    leaves = [(prop, hinge, yaw, sign, scale)]: each leaf turns on its hinge by sign*angle.
+    While it is mostly shut, the line a-b (where it stands closed) cannot be crossed."""
+    SWING = 1.45
+
+    def __init__(self, leaves, a, b, reach=4.5):
+        self.leaves, self.a, self.b, self.reach = leaves, glm.vec3(a.x, 0, a.z), glm.vec3(b.x, 0, b.z), reach
+        self.centre = (self.a + self.b) * 0.5
+        self.t = 0.0
+        self.place()
+
+    def place(self):
+        th = self.SWING * (1.0 - (1.0 - self.t) ** 2)            # (eases open)
+        for prop, h, yaw, sign, sc in self.leaves:
+            prop.matrix = glm.scale(glm.rotate(T(h.x, h.y, h.z), yaw + sign * th, UP), glm.vec3(sc))
+
+    def blocks(self, p, r=0.3):
+        if self.t > 0.55:
+            return False
+        ab, ap = self.b - self.a, glm.vec3(p.x, 0, p.z) - self.a
+        u = max(0.0, min(1.0, glm.dot(ap, ab) / max(1e-6, glm.dot(ab, ab))))
+        return glm.length(ap - ab * u) < r + 0.12
+
+    def stops(self, old, new):
+        """May not move from old to new: into the shut door, or across its line."""
+        if self.t > 0.55:
+            return False
+        if self.blocks(new) and not self.blocks(old):
+            return True
+        ab = self.b - self.a
+        s0 = ab.x * (old.z - self.a.z) - ab.z * (old.x - self.a.x)
+        s1 = ab.x * (new.z - self.a.z) - ab.z * (new.x - self.a.x)
+        if s0 * s1 >= 0:
+            return False
+        q = old + (new - old) * (s0 / (s0 - s1))
+        u = glm.dot(glm.vec3(q.x, 0, q.z) - self.a, ab) / max(1e-6, glm.dot(ab, ab))
+        return -0.1 <= u <= 1.1
+
+
 class KeepWorld(World):
     MATERIALS = dict(World.MATERIALS)
     MATERIALS["hall_wall"] = ("hall_wall", (0.42, 0.4, 0.38), 0.08, 12, {})       # Sponza's own stone
@@ -254,6 +294,7 @@ class KeepWorld(World):
         self.gate_z = self.centre(18, 7).z - CELL / 2       # the castle's outer wall face
         self.spawn = glm.vec3(self.gate_x, 0.0, self.centre(21, 7).z)
         self.gdoor, self.inside, self.castle_prop, self.door_props = 0.0, False, None, []
+        self.autodoors = []                                 # doors that open by themselves (AutoDoor)
         a, b = HEART_DOOR
         self.gate = (self.centre(*a) + self.centre(*b)) * 0.5      # the barred doorway into the heart
         self._plan_doors()
@@ -376,10 +417,19 @@ class KeepWorld(World):
         for r in (7, 8, 9, 10):
             self._wall_torch(r, 10, (1, 0))
         # ---- the dungeon: cells with bars, Wren behind them ---------------------------------
-        dc = (C(5, 9) + C(6, 10)) * 0.5
-        k = 1.2
-        self._prop("k_cells", dc, math.pi / 2, k, tint=(0.75, 0.72, 0.7))        # the cells along the north wall
-        self.boxes.append((dc.x - 5.4 * k, dc.x + 5.4 * k, dc.z + 1.05 * k, dc.z + 3.6 * k))     # their wall + bars
+        # the cell block: a walled corridor in front of the barred cells, a wooden door at
+        # each end that opens as you come.  Its floor (0.56 up in the model) is set on ours.
+        dc = (C(5, 9) + C(6, 10)) * 0.5 + glm.vec3(0, 0, 1.5)
+        k = 1.1
+        self._prop("k_cells", glm.vec3(dc.x, -0.56 * k, dc.z), math.pi / 2, k, tint=(0.75, 0.72, 0.7))
+        X = lambda by: dc.x - by * k                       # model (Blender) -> the game
+        Z = lambda bx: dc.z - bx * k
+        self.boxes.append((X(5.41), X(-5.41), Z(0.86), Z(-3.6)))        # the cells, their bars and back wall
+        self.boxes.append((X(5.41), X(-5.41), Z(3.62), Z(3.08)))        # the corridor's outer wall
+        for hx, hy, turn, ox in ((3.21, -4.45, 0.0, 1.04), (1.04, 4.57, math.pi, 3.21)):
+            self._prop("k_cells_door", glm.vec3(X(hy), 0, Z(hx)), 0.0, k, tint=(0.75, 0.72, 0.7))
+            leaf = (self.props[-1], glm.vec3(X(hy), 0.0, Z(hx)), math.pi / 2 + turn, 1.0, k)
+            self.autodoors.append(AutoDoor([leaf], glm.vec3(X(hy), 0, Z(hx)), glm.vec3(X(hy), 0, Z(ox)), reach=3.6))
         self.wren = dc + glm.vec3(-2.6 * k, 0, 2.4 * k)
         self._wall_torch(5, 10, (1, 0))
         self._wall_torch(6, 10, (1, 0))
@@ -423,14 +473,17 @@ class KeepWorld(World):
 
     def _plan_doors(self):
         C = self.centre
-        sc = (C(9, 6) + C(16, 9)) * 0.5                   # the great hall's middle
+        # the great hall's middle - moved 1.47 m so that the model's own side doorways
+        # (bx = -11.58 in Blender) are exactly in line with the arches of the corridors
+        sc = (C(9, 6) + C(16, 9)) * 0.5 + glm.vec3(0, 0, C(10, 6).z - ((C(9, 6) + C(16, 9)) * 0.5).z - 11.5805 * 1.6)
         self.sponza_c = sc
+        self.side_z = C(10, 6).z                          # the side doorways (both sides of the hall)
         gate_open = lambda: self.gdoor > 0.6 and not self.inside
         for c in (7, 8):
             self._door((18, c), (19, c), self.gate_x, 5.6, gate_open)      # THE GATE (12 m)
             self._door((17, c), (16, c), sc.x, 1.8)                       # into the great hall
-        self._door((10, 5), (10, 6), sc.z + 20.0, 1.6)                     # great hall -> the stair
-        self._door((10, 9), (10, 10), sc.z + 20.0, 1.6)                    # great hall -> the way down
+        self._door((10, 5), (10, 6), self.side_z, 0.85)                    # great hall -> the stair
+        self._door((10, 9), (10, 10), self.side_z, 0.85)                   # great hall -> the way down
 
     # ---- outside: the courtyard before the gate, the castle, its great doors ------------
     def _build_gate(self):
@@ -475,6 +528,23 @@ class KeepWorld(World):
         self.torches.append(tip)
         self.point_lights.append(("walltorch", tip))
 
+    def _model_box(self, room, x0, x1, y0, y1, z0, z1, mat):
+        """A box given in a big room's MODEL coordinates (Blender, Z up): lines the passages
+        cut through its walls."""
+        s = room.s
+        c = room.point((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2 * s + room.y0)
+        m = glm.rotate(T(c.x, c.y, c.z), room.a, UP)
+        self.add(mat, M.transform(M.box((x1 - x0) * s, (z1 - z0) * s, (y1 - y0) * s, uv_scale=0.25), m))
+
+    def update_doors(self, dt, pos, sound):
+        """The doors open by themselves when the wraith comes near, and close behind it."""
+        for d in self.autodoors:
+            near = glm.length(glm.vec3(pos.x, 0, pos.z) - d.centre) < d.reach
+            if near and d.t == 0.0:
+                sound("gate", 0.35)
+            d.t = min(1.0, d.t + dt * 0.9) if near else max(0.0, d.t - dt * 0.5)
+            d.place()
+
     def _place_doors(self):
         """The door leaves turn on their hinges by self.gdoor (0 shut .. 1 open, inwards)."""
         th = 1.75 * self.gdoor
@@ -505,12 +575,29 @@ class KeepWorld(World):
     # ---- THE GREAT HALL: Sponza, 1.6 times: a 42 m colonnade open to the night ---------
     def _build_great_hall(self):
         sc = self.sponza_c
-        doors = [(sc.x - 1.9, sc.x + 1.9, sc.z - 32.0, sc.z - 27.0, -0.45),             # the entrance
-                 (sc.x - 16.0, sc.x - 8.8, sc.z + 18.3, sc.z + 21.7, 0.0),             # to the stair
-                 (sc.x + 8.8, sc.x + 16.0, sc.z + 18.3, sc.z + 21.7, 0.0)]             # the way down
+        z = self.side_z
+        doors = [(sc.x - 1.9, sc.x + 1.9, sc.z - 33.6, sc.z - 27.0, -0.45),             # the entrance
+                 (sc.x - 16.0, sc.x - 8.8, z - 0.85, z + 0.85, 0.0),                   # to the stair
+                 (sc.x + 8.8, sc.x + 16.0, z - 0.85, z + 0.85, 0.0)]                   # the way down
         self.sponza = sp = BigRoom(self, "k_sponza", sc, math.pi / 2, 1.6, -1.1 * 1.6,
-                                   (0.5, 0.47, 0.44), (16.0, 32.0), doors)
+                                   (0.5, 0.47, 0.44), (16.0, 33.6), doors)
         self.big.append(sp)
+        # THE SIDE DOORS: the hall's own carved metal doors (cut out of the model in Blender,
+        # tools/blender/edit_model.py) swing open as you come; behind them a passage is cut
+        # through the wall.  The west side had only a blind niche: it gets the same doors.
+        hy = 1.16 * 1.6 + sp.y0
+        for by, turn in ((-5.65, 0.0), (9.28, math.pi)):
+            xl, xr = (-12.278, -10.883) if turn == 0.0 else (-10.883, -12.278)
+            leaves = []
+            for name, x, sign in (("k_spdoor_l", xl, -1.0), ("k_spdoor_r", xr, 1.0)):
+                self._prop(name, sp.point(x, by, hy), 0.0, 1.6, tint=(0.5, 0.47, 0.44))
+                leaves.append((self.props[-1], sp.point(x, by, hy), sp.a + turn, sign, 1.6))
+            self.autodoors.append(AutoDoor(leaves, sp.point(-12.278, by, 0), sp.point(-10.883, by, 0)))
+            y_in, y_out = (by, -10.0) if by < 0 else (by, 10.0)
+            y0, y1 = min(y_in, y_out), max(y_in, y_out)
+            for x0, x1, z0, z1, mat in ((-12.45, -12.27, 1.1, 3.42, "hall_wall"), (-10.89, -10.71, 1.1, 3.42, "hall_wall"),
+                                        (-12.45, -10.71, 3.42, 3.62, "hall_wall"), (-12.27, -10.89, 0.98, 1.1, "hall_floor")):
+                self._model_box(sp, x0, x1, y0, y1, z0, z1, mat)
         self.add("bricks", M.transform(M.box(32, 0.3, 64, uv_scale=0.1), T(sc.x, -2.1, sc.z)))   # (the map)
         # the lord's HIGH SEAT at the far end: a dais of three steps, the throne, his portrait
         top = sc.z + 25.0
@@ -532,7 +619,7 @@ class KeepWorld(World):
             self.point_lights.append(("candle", self.tomb + q + glm.vec3(0, 0.55, 0)))
         # fires down the colonnade, and beside the throne
         for q in (glm.vec3(-6.0, 0, -16.0), glm.vec3(6.0, 0, -16.0), glm.vec3(-6.0, 0, 0.0), glm.vec3(6.0, 0, 0.0),
-                  glm.vec3(-4.5, 0, 19.0), glm.vec3(4.5, 0, 19.0)):
+                  glm.vec3(-6.4, 0, 23.4), glm.vec3(6.4, 0, 23.4)):
             q = sc + q
             self._prop("k_brazier", q, 0.0, 1.4, block=0.95)
             self.fires.append(q + glm.vec3(0, 1.55, 0))
@@ -541,7 +628,7 @@ class KeepWorld(World):
         # side of each, so they show from across the hall
         for sx in (-1, 1):
             for dz in (-2.4, 2.4):
-                self._wall_torch_at(glm.vec3(sc.x + sx * 9.0, 2.6, sc.z + 20.0 + dz), (sx, 0))
+                self._wall_torch_at(glm.vec3(sc.x + sx * 9.0, 2.6, self.side_z + dz), (sx, 0))
         self.banners = []
 
     # ---- THE GRAND STAIR: Margam Castle's staircase, 1.5 times ----------------------------
@@ -586,6 +673,9 @@ class KeepWorld(World):
         """In the big rooms: may the wraith move from old to new?  Only if there is a floor
         there within a step up (0.6 m) or a short drop (1.3 m) - balustrades, pillars,
         the stair's sides and the scanned walls all stop you."""
+        for d in self.autodoors:                              # a shut door
+            if d.stops(old, new):
+                return False
         if self.big_at(new.x, new.z) is None and self.big_at(old.x, old.z) is None:
             return True
         d = glm.vec3(new.x - old.x, 0, new.z - old.z)
@@ -873,6 +963,7 @@ class KeepGame:
         g, w = self.game, self.world
         p = g.player.pos
         w.update_gate(dt, p, g.sound)
+        w.update_doors(dt, p, g.sound)
         self._speak(dt)
         for tip in w.torches:                              # the wall torches burn
             if glm.length(tip - p) < 22 and g.rng.random() < dt * 22:
@@ -980,8 +1071,8 @@ class KeepGame:
         pulse = 0.55 + 0.45 * math.sin(t * 1.3) ** 2
         if self.finale is not None:
             pulse += 0.6 * min(1.0, self.finale / 6.0)
-        g.draw(w.roots, glm.mat4(1.0), "dead_bark", (0.22, 0.21, 0.2), (0.07 * pulse, 0.13 * pulse, 0.08 * pulse),
-               spec=0.25, shininess=16)
+        g.draw(w.roots, glm.mat4(1.0), "dead_bark", (0.2, 0.16, 0.12), (0.035 * pulse, 0.027 * pulse, 0.018 * pulse),
+               spec=0.12, shininess=10)
         # the spirit's CORE: a slow-breathing pale light above the altar (it has no body)
         breath = 0.7 + 0.3 * math.sin(t * 1.1)
         if self.finale is not None:

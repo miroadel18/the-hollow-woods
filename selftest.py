@@ -209,6 +209,40 @@ def main():
     frames(12)
     game.camera.yaw, game.camera.pitch = -math.pi / 2, 0.35
     shot("16b_keep_grand_stair")
+    # the side doors of the great hall and the jail's doors OPEN as you come and let you
+    # through; walk there like the wraith does (collide + step_ok), the doors updating
+    def walk(path, tag):
+        p = glm.vec3(path[0])
+        p.y = w.walk_height(p.x, p.z, 0.0)
+        for to in path[1:]:
+            for _ in range(2000):
+                d = glm.vec3(to.x - p.x, 0, to.z - p.z)
+                if glm.length(d) < 0.15:
+                    break
+                w.update_doors(0.02, p, lambda *a: None)
+                new = w.collide(p + glm.normalize(d) * 0.05, 0.3)
+                if not w.step_ok(p, new):
+                    continue                                          # (wait for the door)
+                p = glm.vec3(new.x, w.walk_height(new.x, new.z, p.y), new.z)
+            assert glm.length(glm.vec3(to.x - p.x, 0, to.z - p.z)) < 0.3, "%s: stuck at %s on the way to %s" % (tag, p, to)
+        return p
+    sz = w.side_z
+    walk([glm.vec3(sc.x, 0, sz), glm.vec3(sc.x + 12.0, 0, sz), w.centre(10, 10)], "east door")
+    walk([glm.vec3(sc.x, 0, sz), glm.vec3(sc.x - 12.0, 0, sz), st.point(-6.0, 5.3)], "west door")
+    for d in w.autodoors:
+        d.t = 0.0
+        d.place()
+    blocked = w.collide(glm.vec3(sc.x + 12.0, 0, sz), 0.3)
+    assert not w.step_ok(glm.vec3(sc.x + 8.0, 0, sz), glm.vec3(sc.x + 9.5, 0, sz)), "a shut door must stop you"
+    # the jail: around the end, through its door, into the corridor before the bars
+    jd = w.autodoors[-2]                                       # (the east door of the cell block)
+    out = jd.centre + glm.vec3(2.2, 0, 0)
+    walk([w.centre(6, 10) + glm.vec3(0, 0, -2.5), glm.vec3(out.x, 0, w.centre(6, 10).z - 2.5), out,
+          jd.centre + glm.vec3(-2.5, 0, 0)], "jail door")
+    inside = jd.centre + glm.vec3(-2.5, 0, 0)
+    cell = w.collide(glm.vec3(inside.x, 0, inside.z + 2.5), 0.3)
+    assert cell.z < inside.z + 1.3, "the bars must hold"
+    print("  side doors and jail doors open; bars and walls hold")
     # every doorway must let you through; the walls must hold
     assert not w.door_test(), "blocked doorways: %s" % w.door_test()
     q = w.centre(8, 10)

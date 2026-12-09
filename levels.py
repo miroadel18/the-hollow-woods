@@ -163,8 +163,8 @@ LEVELS = [
         fog_density=0.026,
         fog_surge_chance=0.0,
         sky_visibility=0.0,
-        ambient=(0.17, 0.155, 0.14),               # (middle: not as black as it was, Miro 8 Dec)
-        ambient_ground=(0.08, 0.072, 0.064),
+        ambient=(0.21, 0.19, 0.17),                # (lighter: Miro 8-9 Dec)
+        ambient_ground=(0.1, 0.09, 0.08),
         moon_color=(0.0, 0.0, 0.0),
         look=dict(saturation=0.55, contrast=1.15, exposure=1.0, grade=(1.03, 0.98, 0.92), grain=0.05, vignette=0.6),
         pine_trees=0, dead_trees=0, rocks=0, graves=0, cabin=False,
