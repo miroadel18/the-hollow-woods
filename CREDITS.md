@@ -87,3 +87,18 @@ Sound effects from Freesound, all **CC0** (public domain), picked by Miro:
 - **Floating Island** by zhuxiaolin - CC BY 4.0 - https://sketchfab.com/3d-models/floating-island-5bb66e3cf93c497f979494aa1fc56bb3 (earth island with hanging roots; assets/k_island_roots)
 - **Floating Island** by LetsPrintio - CC BY 4.0 - https://sketchfab.com/3d-models/floating-island-0896da12ce7c43c9973880c9a4c2390a (rock peak; assets/k_island_peak)
 - **Floating Island Exp4** by annaeregina69 - CC BY 4.0 - https://sketchfab.com/3d-models/floating-island-exp4-f4f0d9bf50e743e3a2878dcad1bd3fde (under the Gothic towers; assets/k_island_disc)
+
+## Added 9 Dec (the ride's own sounds, picked by Miro)
+All CC0 (public domain) recordings from Freesound, prepared by `tools/prepare_ride_sounds.py`:
+- Wheels on the rails: "Roller Loop.wav" by BaDoink (freesound.org/s/538758)
+- The cart creaking: "Creaking Wooden Floor" by DBlover (freesound.org/s/478667)
+- Mountain wind: "wind_howl2_stereo.wav" by swiftoid (freesound.org/s/117611)
+- Timbers cracking: "Breaking A Branch.m4a" by cfran789 (freesound.org/s/444007)
+- The bridge collapsing: "Big Structure Collision Heard from Inside" by Osvoldon (freesound.org/s/653294)
+- The dragon: "DRAGON_ROAR.wav" by JoelAudio (freesound.org/s/85568)
+- Wren humming: "humming girl.wav" by Sapereaudio (freesound.org/s/648210)
+- Wren's scream: "Girl_Scream.wav" by tcrocker68 (freesound.org/s/235592)
+- Whispers in the fog: "Ghostly Whispers" by dimbark1 (freesound.org/s/316797)
+
+The ride's rock spires: the one-sided scan ("Peak, cliff, mountain, rock", above) filled into a
+solid mountain in Blender (`tools/blender/fill_mountain.py`) -> `assets/mtn_peak_full`.

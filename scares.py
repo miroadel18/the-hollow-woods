@@ -75,7 +75,7 @@ class Scares:
         self.swoop_t = 0.0
         self.swoop_done = True
         g.say("Something huge passes overhead...", 3.0)
-        g.sound("roar")
+        g.sound("ride_roar" if g.ride is not None else "roar")
 
     def _bezier(self, u):
         a, c, e = self.a, self.c, self.e

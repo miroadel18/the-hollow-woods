@@ -227,17 +227,18 @@ class RideWorld(World):
     def prop(self, name, pos, yaw, scale, tint=(1, 1, 1), fog_scale=1.0, height=None):
         """Place an imported model (models.py) at pos; height: wanted height in metres.
         The old low-poly rock ('cliff_game') is replaced by the photo-scanned rock SPIRE
-        (Sketchfab 'Peak, cliff, mountain, rock'), at the same height."""
+        (Sketchfab "Peak, cliff, mountain, rock"), filled into a solid mountain in Blender
+        (tools/blender/fill_mountain.py: the scan was one-sided, "a curtain" - Miro, 9 Dec)."""
         if name == "cliff_game":
             old = models.get("cliff_game", self.tex["white"])
             height = old.size.y * scale
-            name, tint = "mtn_peak", (0.62, 0.62, 0.66)
+            name, tint = "mtn_peak_full", (0.62, 0.62, 0.66)
         model = models.get(name, self.tex["white"])
         if height is not None:
             scale = height / max(model.size.y, 1e-6)
         m = glm.scale(glm.rotate(T(pos.x, pos.y, pos.z), yaw, UP), glm.vec3(scale))
         prop = models.Prop(model, m, scale, tint, fog_scale, pos=glm.vec3(pos), yaw=yaw)
-        prop.cast_shadow = name != "mtn_peak"                     # the spires stand far from the lantern
+        prop.cast_shadow = name != "mtn_peak_full"                     # the spires stand far from the lantern
         self.props.append(prop)
         return model
 
@@ -392,7 +393,7 @@ class RideWorld(World):
         tr = self.track
         pts = np.array([[tr.pos(s).x, tr.pos(s).z] for s in np.arange(0, tr.length, 1.0)])
         for p in self.props:
-            if p.model.name not in ("cliff_game", "mtn_peak", "gothic_tower_game"):
+            if p.model.name not in ("cliff_game", "mtn_peak_full", "gothic_tower_game"):
                 continue
             r = max(p.model.size.x, p.model.size.z) * 0.5 * p.scale
             for _ in range(6):
@@ -440,7 +441,7 @@ class RideWorld(World):
                                     (tr.length * 0.74, -1, 34, 30)):
             m = self.frame(s_at)
             rock = models.get("cliff_game", self.tex["white"])
-            spire = models.get("mtn_peak", self.tex["white"])
+            spire = models.get("mtn_peak_full", self.tex["white"])
             r = max(spire.size.x, spire.size.z) * 0.5 * rock.size.y / spire.size.y
             dist = max(dist, r + 8.0)                                            # the rock stays off the line
             q = glm.vec3(m * glm.vec4(side * self.outward(s_at) * dist, -14.0, 0, 1))
@@ -634,7 +635,7 @@ class Ride:
             self.start_delay -= dt
             target = 0.0
             if self.start_delay <= 0:
-                g.sound("creak", 0.8)
+                g.sound("ride_crack", 0.35)
                 self.pitch_v -= 0.25                                      # the cart lurches forward
         else:
             target = self.BASE_SPEED
@@ -655,8 +656,8 @@ class Ride:
                 self.speed = 0.0
                 self.pitch_v += 0.6                                       # it rocks forward against the stop
                 self.bump_v += 0.12
-                g.sound("hit", 1.0)
-                g.sound("gate", 0.9)
+                g.sound("ride_crack", 1.0)
+                g.sound("ride_collapse", 0.5)
                 g.hit_flash = 1.0
                 g.fade_target = 1.0
         self.wheel += self.speed * dt / 0.38
@@ -672,16 +673,10 @@ class Ride:
         if self.s > self.next_clack:                                      # a rail joint: a small kick
             self.next_clack += 11.0
             self.bump_v += 0.25 * min(1.0, self.speed / 8)
-            g.sound("clack", 0.55)
-            self.pending.append((self.time + 3.0 / max(self.speed, 1.0), "clack", 0.45))
         if abs(k) > 0.035 and self.speed > 7:                             # sharp curve: the flanges bite
             if rng.random() < dt * 6:
                 self.sway_v += float(rng.uniform(-0.6, 0.6))
                 self.bump_v += float(rng.uniform(0.0, 0.25))
-            self.screech_cool -= dt
-            if self.screech_cool <= 0:
-                self.screech_cool = 1.3
-                g.sound("screech", 0.55)
             for sx in (-0.55, 0.55):                                      # sparks from the wheels
                 if rng.random() < dt * 25:
                     q = self.cart_point(sx, 0.1, float(rng.uniform(-1, 1)))
@@ -770,7 +765,8 @@ class Ride:
         f0, f1 = self.surge_at
         if not self.surge_started and self.s > f0:
             self.surge_started = True
-            g.sound("surge", 1.0)
+            g.sound("ride_whisper", 0.8)                                 # the fog brings voices...
+            self.pending.append((self.time + 5.0, "ride_scream", 0.45))   # ...and, far off, Wren screams
         g.surge_target = 1.0 if f0 < self.s < f1 else 0.0
         g.surge += (g.surge_target - g.surge) * min(1.0, dt * (0.9 if g.surge_target > g.surge else 0.3))
 
@@ -789,13 +785,13 @@ class Ride:
         # ---- the bridge collapses behind you -----------------------------------
         if not self.collapse_warned and self.s > self.world.collapse[0] - 12:
             self.collapse_warned = True
-            g.sound("gate", 0.8)
+            g.sound("ride_crack", 1.0)                                   # the timbers give
             self.bump_v += 0.5
         for piece in self.world.falling:
             if not piece.get("started") and self.s > piece["s"] + 6.0:     # (once per piece!)
                 piece["t"] = -piece["delay"] - 0.01
                 piece["started"] = True
-                g.sound("hit", 0.5, piece["centre"])
+                g.sound("ride_collapse", 0.9, piece["centre"])
                 self.bump_v += 0.12                                     # a small jolt, not a jump
             if piece.get("started"):
                 piece["t"] += dt
@@ -807,10 +803,8 @@ class Ride:
         g.camera.shake = 0.0                                              # never a random shake in this film
 
         # ---- sound -------------------------------------------------------------
-        self.creak_timer -= dt
-        if self.creak_timer <= 0 and self.speed > 1:
-            self.creak_timer = float(rng.uniform(4, 9))
-            g.sound("creak", 0.3)
+        # (the rails, creak, wind and Wren's humming are loops: main.py update_audio)
+        self.hum = max(0.0, 1.0 - closest / 30.0)
         for item in list(self.pending):
             if self.time >= item[0]:
                 self.pending.remove(item)
@@ -819,7 +813,6 @@ class Ride:
         # ---- the spirit's words (subtitles in the cinema bars) ------------------
         if self.narr_i < len(NARRATION) and self.s > NARRATION[self.narr_i][0]:
             g.caption = [NARRATION[self.narr_i][1], 7.0]
-            g.sound("whisper", 0.45)
             self.narr_i += 1
         g.particles.update(dt, g.time, p.pos, self.world)
 

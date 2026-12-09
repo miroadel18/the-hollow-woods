@@ -1227,11 +1227,18 @@ class Game:
         a.set_loop("rumble", 0.55 * s, dt, 0.5)
         a.set_loop("cloth", (0.05 * p.moving + 0.08 * p.running) if playing else 0.0, dt, 4.0)   # silent when still
         if self.ride is not None and playing:                  # riding: wind and cape follow the speed
-            v = self.ride.speed
-            a.set_loop("wind", 0.12 + 0.03 * v, dt)
-            a.set_loop("cloth", 0.05 + 0.025 * v, dt, 4.0)
-            burst = self.ride.burst[0] < self.ride.s < self.ride.burst[1]
-            a.set_loop("rumble", 0.6 if burst else 0.0, dt, 1.0)
+            v = self.ride.speed                                # (the ride's own sounds, Miro's picks 9 Dec)
+            a.set_loop("wind", 0.0, dt)
+            a.set_loop("drone", 0.0, dt)
+            a.set_loop("rumble", 0.0, dt)
+            a.set_loop("cloth", 0.03 + 0.015 * v, dt, 4.0)
+            a.set_loop("ride_wind", 0.22 + 0.025 * v + 0.3 * s, dt)
+            a.set_loop("ride_rails", (0.12 + 0.05 * v) if v > 0.5 else 0.0, dt, 3.0)
+            a.set_loop("ride_creak", 0.45 * min(1.0, v / 6.0), dt, 2.0)
+            a.set_loop("ride_hum", 0.7 * getattr(self.ride, "hum", 0.0), dt, 0.8)
+        else:
+            for name in ("ride_wind", "ride_rails", "ride_creak", "ride_hum"):
+                a.set_loop(name, 0.0, dt, 3.0)
         # fire: torches and braziers crackle when you are near one (the cart's torches on the ride)
         fire = 0.0
         if playing:
@@ -1248,7 +1255,7 @@ class Game:
             a.set_loop("castle", 0.0, dt, 0.5)
         # a gust of real wind now and then
         self._gust = getattr(self, "_gust", 8.0) - dt
-        if self._gust <= 0 and playing and self.keep is None:      # (no gusts indoors)
+        if self._gust <= 0 and playing and self.keep is None and self.ride is None:   # (no gusts indoors or on the ride)
             self._gust = float(self.rng.uniform(14, 35))       # random, rare
             self.sound("gust", 0.22 + 0.2 * s)
         # ghosts whisper now and then when they are near

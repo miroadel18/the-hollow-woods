@@ -183,7 +183,10 @@ def make_bank(seed=7):
 # ----------------------------------------------------------------------
 # playback
 # ----------------------------------------------------------------------
-LOOPS = ("wind", "drone", "rumble", "cloth", "fire", "castle")
+LOOPS = ("wind", "drone", "rumble", "cloth", "fire", "castle",
+         "ride_rails", "ride_creak", "ride_wind", "ride_hum")          # (the ride's own: Miro's picks, 9 Dec)
+RIDE = ("ride_rails", "ride_creak", "ride_wind", "ride_hum", "ride_crack", "ride_collapse", "ride_roar",
+        "ride_scream", "ride_whisper")
 
 
 class Audio:
@@ -200,14 +203,14 @@ class Audio:
         # (resources/sounds, made by tools/prepare_sounds.py from CC0 recordings)
         folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "resources", "sounds")
         for name in ("wind", "rumble", "creak", "gust", "whisper", "roar", "swoosh", "hit", "chime",
-                     "gate", "screech", "fire", "castle"):
+                     "gate", "screech", "fire", "castle") + RIDE:
             path = os.path.join(folder, name + ".wav")
             if os.path.exists(path):
                 import wave
                 with wave.open(path) as f:
                     data = np.frombuffer(f.readframes(f.getnframes()), np.int16).astype(np.float32) / 32768
                 bank[name] = data
-        for name in ("fire", "castle"):                 # recordings only: silent if missing
+        for name in ("fire", "castle") + RIDE:          # recordings only: silent if missing
             bank.setdefault(name, np.zeros(RATE, np.float32))
         self.sounds = {name: self._to_sound(data) for name, data in bank.items()}
         self.loop_channels = {}
