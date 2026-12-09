@@ -94,8 +94,14 @@ class Spirit:
     def _warm_up(self):
         """Load the speech model in the background (it takes a few seconds the first time)."""
         try:
+            import logging
+            import warnings
+            warnings.filterwarnings("ignore", category=RuntimeWarning, module="faster_whisper")  # (harmless numpy noise)
+            os.environ.setdefault("CT2_VERBOSE", "-1")
+            logging.getLogger("faster_whisper").setLevel(logging.ERROR)
             from faster_whisper import WhisperModel
-            self._whisper = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+            # 4 threads: the M4 keeps its other cores for the game, so frames do not stutter
+            self._whisper = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8", cpu_threads=4)
         except Exception as e:                       # not installed / no download: typing still works
             self._whisper = None
             self.error = "speech: %s" % type(e).__name__
