@@ -111,7 +111,7 @@ def main():
     game.advance()                              # -> riding
     game.fade = 0
     r = game.ride
-    for s, name in ((r.reveal[1] + 5, "11a_ride_castle"), (r.spirit_s - 8, "11b_ride_spirit")):
+    for s, name in ((r.reveal[1] + 5, "11a_ride_castle"), (r.surge_at[0] + 40, "11b_ride_fog")):
         while r.s < s and game.state == "play":
             game.frame(1 / 30)
         shot(name)

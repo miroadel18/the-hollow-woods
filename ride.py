@@ -466,7 +466,7 @@ class RideWorld(World):
 class StoryGhost:
     """A ghost beside the line: the WHITE LADY (made in Blender, arms held out) or the
     GHOST DAUGHTER (Sketchfab).  Floats, bobs, fades in out of the fog as you come
-    near, and turns slowly to watch you pass.  Drawn see-through with a cold rim glow."""
+    near, and turns slowly to watch you pass.  Drawn as a dark, see-through shade with a faint grey rim."""
     LADY = None
 
     def __init__(self, kind, pos, yaw, scale=1.0, drifter=False):
@@ -493,17 +493,17 @@ class StoryGhost:
         return d
 
     def parts(self, t, game):
-        a = 0.78 * self.fade
+        a = 0.85 * self.fade
         if a < 0.01:
             return []
         bob = 0.3 * math.sin(t * 0.9 + self.phase)
         root = glm.rotate(T(self.pos.x, self.pos.y + 0.4 + bob, self.pos.z), self.yaw, UP)
         root = glm.rotate(root, 0.05 * math.sin(t * 0.6 + self.phase), Z)
-        pale, glow = (0.86, 0.88, 0.92), (0.1, 0.12, 0.15)
+        pale, glow = (0.06, 0.058, 0.062), (0.0, 0.0, 0.0)          # DARK shades, not pale (Miro, 9 Dec)
         if self.kind == "daughter":
             model = models.get("ghost daughter", game.tex["white"])
             m = glm.scale(root, glm.vec3(self.scale * 1.75 / model.size.y))
-            return [Part(mesh, m, mat.albedo, (0.9, 0.92, 0.96), glow, alpha=a) for mesh, mat in model.parts]
+            return [Part(mesh, m, mat.albedo, pale, glow, alpha=a) for mesh, mat in model.parts]
         L = StoryGhost.LADY
         body = glm.scale(root, glm.vec3(self.scale))
         out = [Part(L["body"], body, "white", pale, glow, alpha=a)]
@@ -553,14 +553,16 @@ class Ride:
         self.dragon_done = False
         self.burst = (self.world.collapse[0] - 8, self.world.collapse[1] + 20)
         hair = tr.ranges("L")[1]
-        self.spirit_s = b2[0] + 12                                        # the lady on the rails
+        # the sudden FOG SURGE, mid-ride (the same weather as Chapters I and II, darker): it rolls
+        # in on the second ledge, after the dragon, and thins again over the last bridge (Miro, 9 Dec)
+        self.surge_at = (hair[0] + 50.0, hair[1] + 15.0)
+        self.surge_started = False
         self.collapse_warned = False
         # camera SHOTS: (from s, to s, what to look at, how strongly)
         far = self.world.far_castle
         self.shots = [
             (4.0, 22.0, lambda: self.cart_point(0.0, 1.2, 0.0), 1.0, "front"),
             (self.reveal[0] + 5, self.reveal[1] + 25, lambda: far, 1.0, None),
-            (self.spirit_s - 32, self.spirit_s - 3, lambda: self.spirit.pos + glm.vec3(0, 1.4, 0), 1.0, None),
             (self.world.collapse[0] + 18, self.world.collapse[0] + 48,
              lambda: tr.pos(self.world.collapse[0] + 4) - glm.vec3(0, 6, 0), 0.9, None),
             (tr.length - 70, tr.length - 8, lambda: self.game.world.castle_center, 0.8, None),
@@ -578,15 +580,11 @@ class Ride:
                 q = glm.vec3(m * glm.vec4(side * float(rng.uniform(5.5, 11)), float(rng.uniform(-1.0, 2.5)), 0, 1))
             else:                                                         # over the drop, on the gorge side
                 q = glm.vec3(m * glm.vec4(-o * float(rng.uniform(5, 10)), float(rng.uniform(-0.5, 2.0)), 0, 1))
-            if abs(s - self.spirit_s) > 25:
-                kind = "daughter"
-                self.ghosts.append(StoryGhost(kind, q, float(rng.uniform(0, 6.28)), float(rng.uniform(1.0, 1.25)),
-                                              drifter=rng.random() < 0.3))
+            self.ghosts.append(StoryGhost("daughter", q, float(rng.uniform(0, 6.28)), float(rng.uniform(1.0, 1.25)),
+                                          drifter=rng.random() < 0.3))
             s += float(rng.uniform(32, 48))
-        sp = tr.pos(self.spirit_s)
-        self.spirit = StoryGhost("daughter", sp + glm.vec3(0, 0.6, 0), tr.yaw(self.spirit_s) + math.pi, 1.3)   # Wren, over the rails
-        self.spirit_hit = False
-        self.ghosts.append(self.spirit)
+        # (Wren no longer stands on the rails for the cart to pass through her, and nothing turns
+        #  icy: she only watches from beside the line - Miro, 9 Dec)
         cart = models.get("rail_cart_game", game.tex["white"])
         self.cart_k = 1.25                                                 # bigger, to fit the tall wraith
         self.cart_scale = 2.55 * self.cart_k / cart.size.z                # 3.2 m long
@@ -597,6 +595,8 @@ class Ride:
         game.camera.distance = game.camera.current = 5.2
         game.fog_mult = 1.0
         game.frost = 0.0
+        game.surge = game.surge_target = 0.0
+        game.surge_dark = 1.45                                           # the ride's surge is darker
         game.camera.roll = 0.0
 
     # ------------------------------------------------------------------
@@ -761,27 +761,18 @@ class Ride:
                 kk = int(np.argmin(((seg - np.array(gh.home)) ** 2).sum(axis=1)))
                 tp = glm.vec3(*seg[kk])
             d = gh.update(dt, self.time, p.pos, tp)
-            if gh is not self.spirit and gh.fade > 0.3:
+            if gh.fade > 0.3:
                 closest = min(closest, d)
         g.danger = max(0.0, 1.0 - closest / 12.0) * 0.7
         self.torch_power += ((0.4 if closest < 9 else 1.0) - self.torch_power) * min(1.0, dt * 2)
-        frost = max(0.0, 1.0 - closest / 9.0) * 0.45
 
-        # ---- the white lady on the rails -----------------------------------------
-        sp = self.spirit
-        ahead = self.spirit_s - self.s
-        if 0 < ahead < 30:
-            sp.raise_arms += (1.0 - sp.raise_arms) * min(1.0, dt * 1.2)
-        if not self.spirit_hit and ahead < 1.5:
-            self.spirit_hit = True
-            sp.gone = True
-            g.hit_flash = 1.0
-            self.bump_v += 0.6
-            g.sound("scream", 0.9)
-            g.sound("whisper", 1.0)
-        if self.spirit_hit:
-            frost = max(frost, 0.9 * max(0.0, 1.0 - (self.s - self.spirit_s) / 25.0))
-        g.frost += (frost - g.frost) * min(1.0, dt * 3)
+        # ---- the fog surge rolls in, suddenly ------------------------------------
+        f0, f1 = self.surge_at
+        if not self.surge_started and self.s > f0:
+            self.surge_started = True
+            g.sound("surge", 1.0)
+        g.surge_target = 1.0 if f0 < self.s < f1 else 0.0
+        g.surge += (g.surge_target - g.surge) * min(1.0, dt * (0.9 if g.surge_target > g.surge else 0.3))
 
         # ---- the fog thins: the far castle ---------------------------------------
         r0, r1, r2 = self.reveal
@@ -879,7 +870,7 @@ class Ride:
 
     def draw_blended(self):
         g = self.game
-        g.scene.set_vec3("rimColor", (0.35, 0.45, 0.6))
+        g.scene.set_vec3("rimColor", (0.13, 0.13, 0.14))             # a faint grey edge, no blue
         for gh in self.ghosts:
             if gh.fade > 0.02 and glm.length(gh.pos - g.camera.position) < 80 and g.in_view(gh.pos, 4.0):
                 g.draw_parts(gh.parts(self.time, g))

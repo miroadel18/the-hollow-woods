@@ -227,6 +227,7 @@ class Game:
         self.keep = keep.KeepGame(self) if cfg.get("layout") == "keep" else None
         self.ending_title, self.ending_text = "The curse is broken.", ENDING
         self.fog_mult, self.frost, self.blobs, self.caption = 1.0, 0.0, [], None
+        self.surge_dark = 1.0                                # (the ride sets its own, darker)
         self.caption_total = 7.0
         self.camera.fov = 60.0
         self.ride = Ride(self) if cfg.get("layout") == "ride" else None
@@ -632,17 +633,18 @@ class Game:
         """The light and fog for this frame: the chapter's own values, blended
         towards a thick, dark fog by the surge amount s."""
         cfg, s = self.cfg, self.surge
+        k = getattr(self, "surge_dark", 1.0)          # how dark a surge gets (the ride's is darker)
         fm = getattr(self, "fog_mult", 1.0)          # the ride thins the fog for a while (the castle appears)
         look = dict(cfg["look"])
-        look["exposure"] = look["exposure"] * (1.0 - 0.12 * s)
-        look["vignette"] = look["vignette"] + 0.18 * s
+        look["exposure"] = look["exposure"] * (1.0 - min(0.4, 0.12 * k) * s)
+        look["vignette"] = look["vignette"] + 0.18 * k * s
         look["saturation"] = look["saturation"] * (1.0 - 0.35 * s)
         self.env = dict(
-            fog_color=tuple(c * (1.0 - 0.5 * s) for c in cfg["fog_color"]),
+            fog_color=tuple(c * (1.0 - min(0.85, 0.5 * k) * s) for c in cfg["fog_color"]),
             fog_density=cfg["fog_density"] * (1.0 + 1.4 * s) * fm,
-            ambient=tuple(c * (1.0 - 0.55 * s) for c in cfg["ambient"]),
-            ambient_ground=tuple(c * (1.0 - 0.5 * s) for c in cfg.get("ambient_ground", (0.1, 0.1, 0.1))),
-            moon_color=tuple(c * (1.0 - 0.65 * s) for c in cfg["moon_color"]),
+            ambient=tuple(c * (1.0 - min(0.85, 0.55 * k) * s) for c in cfg["ambient"]),
+            ambient_ground=tuple(c * (1.0 - min(0.85, 0.5 * k) * s) for c in cfg.get("ambient_ground", (0.1, 0.1, 0.1))),
+            moon_color=tuple(c * (1.0 - min(0.9, 0.65 * k) * s) for c in cfg["moon_color"]),
             sky_visibility=min(1.0, cfg["sky_visibility"] * (1.0 - 0.85 * s) * (2.0 - fm)),
             look=look,
         )
