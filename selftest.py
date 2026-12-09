@@ -234,15 +234,23 @@ def main():
         d.place()
     blocked = w.collide(glm.vec3(sc.x + 12.0, 0, sz), 0.3)
     assert not w.step_ok(glm.vec3(sc.x + 8.0, 0, sz), glm.vec3(sc.x + 9.5, 0, sz)), "a shut door must stop you"
-    # the jail: around the end, through its door, into the corridor before the bars
-    jd = w.autodoors[-2]                                       # (the east door of the cell block)
-    out = jd.centre + glm.vec3(2.2, 0, 0)
-    walk([w.centre(6, 10) + glm.vec3(0, 0, -2.5), glm.vec3(out.x, 0, w.centre(6, 10).z - 2.5), out,
-          jd.centre + glm.vec3(-2.5, 0, 0)], "jail door")
-    inside = jd.centre + glm.vec3(-2.5, 0, 0)
-    cell = w.collide(glm.vec3(inside.x, 0, inside.z + 2.5), 0.3)
-    assert cell.z < inside.z + 1.3, "the bars must hold"
-    print("  side doors and jail doors open; bars and walls hold")
+    # the jail: the bars hold; the cell's gate stays shut till the mother's flame is taken,
+    # then it opens as you come and you can walk in to Wren
+    gate = w.cell_gate
+    front = gate.centre + glm.vec3(0, 0, -2.0)
+    gate.cond = lambda: False
+    for _ in range(100):
+        w.update_doors(0.05, front, lambda *a: None)
+    assert gate.t == 0.0 and not w.step_ok(gate.centre + glm.vec3(0, 0, -0.4), gate.centre + glm.vec3(0, 0, 0.4)), "the gate must hold"
+    for x in (w.centre(5, 9).x - 2.0, w.centre(5, 10).x + 2.0):                  # the bars, wall to wall
+        q = glm.vec3(x, 0, gate.centre.z - 1.5)
+        for _ in range(80):                                   # walk straight at them
+            q = w.collide(q + glm.vec3(0, 0, 0.05), 0.3)
+        assert q.z < gate.centre.z, "the bars must hold at x=%.1f" % x
+    gate.cond = lambda: True
+    walk([front, gate.centre + glm.vec3(0, 0, 1.6), glm.vec3(w.wren.x, 0, w.wren.z - 0.3)], "into the cell")
+    gate.cond = None
+    print("  side doors and the cell gate open; bars and walls hold")
     # every doorway must let you through; the walls must hold
     assert not w.door_test(), "blocked doorways: %s" % w.door_test()
     q = w.centre(8, 10)

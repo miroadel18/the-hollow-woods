@@ -10,6 +10,7 @@
         the point (hx, hy, hz) - a door's hinge - and give them some thickness.
     --drop MATERIAL,x0,x1,y0,y1,z0,z1
         delete the faces of MATERIAL inside the box.
+    (MATERIAL may name several: A|B)
 
 All coordinates are Blender's (Z up), as tools/blender/prep_model.py writes them.  The
 model is written back where it was (glTF, separate .bin + textures)."""
@@ -47,7 +48,7 @@ def inside(p, b, eps=1e-4):
 
 
 def faces_in(bm, b, mat=None):
-    return [f for f in bm.faces if (mat is None or mats[f.material_index] == mat)
+    return [f for f in bm.faces if (mat is None or mats[f.material_index] in mat.split("|"))
             and inside(f.calc_center_median(), b)]
 
 

@@ -77,6 +77,7 @@ Sound effects from Freesound, all **CC0** (public domain), picked by Miro:
 
 ## Added 9 Dec (the heart and the throne)
 
-- **Tree Stump with big Roots [Free]** by RodoxDE, CC-BY 4.0 - https://sketchfab.com/3d-models/tree-stump-with-big-roots-free-bd60213e01574f94a715d01936f4ee82 (the spirit's heartwood behind the altar, assets/k_stump)
-- **Roots on hill FREE** by roxyjungle, CC-BY 4.0 - https://sketchfab.com/3d-models/roots-on-hill-free-c49141080d11477e83263c905c2de0d0 (roots in the corners of the heart, assets/k_rootshill)
+- **Tree Stump with big Roots [Free]** by RodoxDE, CC-BY 4.0 - https://sketchfab.com/3d-models/tree-stump-with-big-roots-free-bd60213e01574f94a715d01936f4ee82 (tried for the heart, 9 Dec; no longer used - assets/k_stump)
+- **Roots on hill FREE** by roxyjungle, CC-BY 4.0 - https://sketchfab.com/3d-models/roots-on-hill-free-c49141080d11477e83263c905c2de0d0 (tried for the heart, 9 Dec; no longer used - assets/k_rootshill)
+- **Stylized Gothic Wall Torch** by Galaxy Abundant, CC-BY 4.0 - https://sketchfab.com/3d-models/stylized-gothic-wall-torch-eeee48e402a74a038d63b01878ea40c1 (the keep's wall sconces, assets/k_gtorch: its blue flame cut away in Blender, reduced to 9,000 triangles; the amber fire is the game's own)
 - The throne in the great hall is now the **Demon King Throne** (credited above, assets/k_throne).

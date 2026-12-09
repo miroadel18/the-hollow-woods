@@ -218,8 +218,9 @@ class AutoDoor:
     While it is mostly shut, the line a-b (where it stands closed) cannot be crossed."""
     SWING = 1.45
 
-    def __init__(self, leaves, a, b, reach=4.5):
+    def __init__(self, leaves, a, b, reach=4.5, cond=None):
         self.leaves, self.a, self.b, self.reach = leaves, glm.vec3(a.x, 0, a.z), glm.vec3(b.x, 0, b.z), reach
+        self.cond = cond                                          # None, or cond() says if it may open
         self.centre = (self.a + self.b) * 0.5
         self.t = 0.0
         self.place()
@@ -384,13 +385,19 @@ class KeepWorld(World):
         return m
 
     def _wall_torch(self, r, c, n, up=3.0):
-        """A torch on the wall of cell (r, c) on side n (x, z): the kit's bracket + a light."""
+        """A torch on the wall of cell (r, c) on side n (x, z) (n points at the wall)."""
         p = self.centre(r, c)
-        e = p + glm.vec3(n[0], 0, n[1]) * (CELL / 2 - 0.7)
-        m = self._prop("kit/torch", glm.vec3(e.x, up, e.z), yaw_for(n), 1.4)
-        tip = glm.vec3(m * glm.vec4(-0.38, 1.95, 0, 1))
-        self.torches.append(tip)
-        self.point_lights.append(("walltorch", tip))
+        e = p + glm.vec3(n[0], 0, n[1]) * (CELL / 2 - 0.62)          # (the kit's wall face)
+        self._wall_torch_at(glm.vec3(e.x, up, e.z), n)
+
+    def _bars(self, x0, x1, z, h):
+        """A row of iron bars from x0 to x1 (at z), h high: rods, and rails top and bottom."""
+        n = max(2, int(round(abs(x1 - x0) / 0.24)))
+        for i in range(n + 1):
+            x = x0 + (x1 - x0) * i / n
+            self.add("iron", M.segment(glm.vec3(x, 0.0, z), glm.vec3(x, h, z), 0.032, 0.032, 6))
+        for y in (0.12, h * 0.55, h - 0.1):
+            self.add("iron", M.segment(glm.vec3(x0, y, z), glm.vec3(x1, y, z), 0.05, 0.05, 6))
 
     def _web(self, pos, yaw, k=0, scale=1.6):
         self._prop(f"k_web{2 + k % 3}", pos, yaw, scale, tint=(0.7, 0.7, 0.72))
@@ -417,28 +424,35 @@ class KeepWorld(World):
         # ---- the gallery up to the dungeon -----------------------------------------------
         for r in (7, 8, 9, 10):
             self._wall_torch(r, 10, (1, 0))
-        # ---- the dungeon: cells with bars, Wren behind them ---------------------------------
-        # the cell block: a walled corridor in front of the barred cells, a wooden door at
-        # each end that opens as you come.  Its floor (0.56 up in the model) is set on ours.
+        # ---- the dungeon: a cell behind bars, Wren in it ------------------------------------
+        # (Miro, 9 Dec: no corridor and no wooden doors.  The model's corridor - its outer wall,
+        # its ceiling and the arched doors at both ends - was cut away in Blender, and its barred
+        # gate taken out as a model of its own, k_cells_gate.)  The bars run on from the cell to
+        # the walls of the room on both sides; the gate opens as you come - once the mother's
+        # flame is yours.
         dc = (C(5, 9) + C(6, 10)) * 0.5 + glm.vec3(0, 0, 1.5)
         k = 1.1
         self._prop("k_cells", glm.vec3(dc.x, -0.56 * k, dc.z), math.pi / 2, k, tint=(0.75, 0.72, 0.7))
         X = lambda by: dc.x - by * k                       # model (Blender) -> the game
         Z = lambda bx: dc.z - bx * k
-        self.boxes.append((X(5.41), X(-5.41), Z(0.86), Z(-3.6) + 1.2))  # the cells, their bars, back wall (and the slot behind)
-        self.boxes.append((X(5.41), X(-5.41), Z(3.62), Z(3.08)))        # the corridor's outer wall
-        # the camera must not slip through the jail's walls or up through its low ceiling
-        # (Miro's recording, 9 Dec: the view kept diving into the bricks)
-        xs, zs = sorted((X(5.41), X(-5.41))), sorted((Z(3.62), Z(-3.6)))
-        self.cam_boxes = [(xs[0], xs[1], *sorted((Z(0.86), Z(-3.6))), 9.0),
-                          (xs[0], xs[1], *sorted((Z(3.62), Z(3.08))), 9.0),
-                          (xs[0], xs[1], zs[0], zs[1], 1e9)]                   # (and the ceiling, below)
+        zf, back = Z(0.92), Z(-3.6)                        # the line of the bars; the cell's back wall
+        xa, xb = X(4.3), X(-4.3)                           # the cell's two side walls
+        room_w, room_e = C(5, 9).x - CELL / 2, C(5, 10).x + CELL / 2
+        for x0, x1 in ((room_w, xa), (xb, room_e)):
+            self._bars(x0, x1, zf, 4.25)
+        g0, g1 = X(3.85), X(1.2)                           # the gate
+        walls = [(room_w, g0, zf - 0.15, zf + 0.15), (g1, room_e, zf - 0.15, zf + 0.15),
+                 (xa - 0.25, xa + 0.25, zf, back), (xb - 0.25, xb + 0.25, zf, back),
+                 (room_w, room_e, back - 0.2, C(5, 9).z + CELL / 2)]          # (behind the cell)
+        self.boxes += walls
+        # the camera must not slip through the bars or the cell's walls, nor up through its roof
+        self.cam_boxes = [w_ + (9.0,) for w_ in walls[:4]] + [(xa, xb, zf, back, 1e9)]
         self.jail_roof = 3.7
-        self.point_lights.append(("candle", glm.vec3(dc.x, 2.6, Z(2.0))))  # a light in the corridor
-        for hx, hy, turn, ox in ((3.21, -4.45, 0.0, 1.04), (1.04, 4.57, math.pi, 3.21)):
-            self._prop("k_cells_door", glm.vec3(X(hy), 0, Z(hx)), 0.0, k, tint=(0.75, 0.72, 0.7))
-            leaf = (self.props[-1], glm.vec3(X(hy), 0.0, Z(hx)), math.pi / 2 + turn, 1.0, k)
-            self.autodoors.append(AutoDoor([leaf], glm.vec3(X(hy), 0, Z(hx)), glm.vec3(X(hy), 0, Z(ox)), reach=3.6))
+        self.point_lights.append(("candle", glm.vec3(dc.x, 2.6, zf - 2.0)))     # a light before the bars
+        self._prop("k_cells_gate", glm.vec3(g0, 0.0, zf), 0.0, k, tint=(0.75, 0.72, 0.7))
+        leaf = (self.props[-1], glm.vec3(g0, 0.0, zf), math.pi / 2, -1.0, k)
+        self.cell_gate = AutoDoor([leaf], glm.vec3(g0, 0, zf), glm.vec3(g1, 0, zf), reach=3.2)
+        self.autodoors.append(self.cell_gate)
         self.wren = dc + glm.vec3(-2.6 * k, 0, 2.4 * k)
         self._wall_torch(5, 10, (1, 0))
         self._wall_torch(6, 10, (1, 0))
@@ -466,16 +480,12 @@ class KeepWorld(World):
                 self._prop("k_brazier", q, 0.0, 1.3, block=0.9)
                 self.fires.append(q + glm.vec3(0, 1.45, 0))
                 self.point_lights.append(("fire", q + glm.vec3(0, 2.0, 0)))
-        self.roots = self._build_roots(hc)
-        # the spirit's old heartwood: a great scanned stump behind the altar, and scanned roots
-        # bursting out of the corners of the room (Sketchfab, CC-BY: see CREDITS.md)
+        # THE HEART-TREE (Miro, 9 Dec: the roots everywhere did not look real): one great dead
+        # tree, grown like the bare trees of the forest (Chapter I), breaks up through the floor
+        # behind the altar and spreads its branches under the vault.  Chained to the altar.
         self.stump = hc + glm.vec3(0, 0, 6.0)
-        self._prop("k_stump", self.stump, math.pi, 2.5, tint=(0.62, 0.44, 0.34))
-        self.circles.append((self.stump.x, self.stump.z, 4.2))
-        for k, (dx, dz) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1))):
-            q = hc + glm.vec3(dx * 7.6, 0, dz * 7.6)
-            self._prop("k_rootshill", q, math.atan2(-dx, -dz) + 0.4 * k, 2.2, tint=(0.6, 0.55, 0.5))
-            self.circles.append((q.x, q.z, 2.4))
+        self.roots = self._build_heart_tree(self.stump)
+        self.circles.append((self.stump.x, self.stump.z, 2.0))
         self.spirit = hc + glm.vec3(0, 3.6, 0)
         self.point_lights.insert(0, ("spirit", self.spirit))          # the spirit's own pale light
         sp = self.sponza
@@ -541,8 +551,14 @@ class KeepWorld(World):
         self.add("hall_floor", M.transform(M.box(16.0, 0.2, ln, uv_scale=0.15), T(gx, -0.1, mid)))
 
     def _wall_torch_at(self, at, n):
-        m = self._prop("kit/torch", at, yaw_for(n), 1.4)
-        tip = glm.vec3(m * glm.vec4(-0.38, 1.95, 0, 1))
+        """A wrought-iron gothic sconce (Sketchfab, CC-BY: see CREDITS.md - its blue flame cut
+        away in Blender) on the wall at 'at'; n (x, z) points at the wall.  Our own amber fire
+        burns in its cup."""
+        k = 1.4
+        u = -glm.normalize(glm.vec3(n[0], 0, n[1]))                   # (out of the wall)
+        at = glm.vec3(at.x, at.y + 0.6, at.z) + u * (0.17 * k)        # its back plate on the wall
+        m = self._prop("k_gtorch", at, math.atan2(u.x, u.z), k, tint=(0.55, 0.5, 0.46))
+        tip = glm.vec3(m * glm.vec4(0, 0.62, 0.09, 1))
         self.torches.append(tip)
         self.point_lights.append(("walltorch", tip))
 
@@ -557,7 +573,7 @@ class KeepWorld(World):
     def update_doors(self, dt, pos, sound):
         """The doors open by themselves when the wraith comes near, and close behind it."""
         for d in self.autodoors:
-            near = glm.length(glm.vec3(pos.x, 0, pos.z) - d.centre) < d.reach
+            near = glm.length(glm.vec3(pos.x, 0, pos.z) - d.centre) < d.reach and (d.cond is None or d.cond())
             if near and d.t == 0.0:
                 sound("gate", 0.35)
             d.t = min(1.0, d.t + dt * 0.9) if near else max(0.0, d.t - dt * 0.5)
@@ -625,7 +641,7 @@ class KeepWorld(World):
         fy = 1.13 * 1.6 + sp.y0                                            # the floor of the model
         # an even floor over the nave: the scan's floor has thin seams with smeared texture
         # (dark lines that look like steps); one clean slab hides them
-        z_a, z_b = sp.point(10.45, 0.0).z, sp.point(-13.4, 0.0).z
+        z_a, z_b = sp.point(9.82, 0.0).z, sp.point(-13.4, 0.0).z           # (to the top of the steps down)
         self.add("hall_floor", M.transform(M.box(wx_e - wx_w - 0.1, 0.04, z_b - z_a, uv_scale=0.42),
                                            T(ax, fy + 0.01, (z_a + z_b) / 2)))
         fy += 0.03
@@ -650,7 +666,7 @@ class KeepWorld(World):
             self.add("velvet", M.transform(M.box(2.4, 0.03, f1 - f0, uv_scale=0.5), T(ax, fy + 0.335 + 0.32 * k, (f0 + f1) / 2)))
             w1 = steps[k + 1][0]
             for sx in (-1, 1):                                              # candles at the corners
-                self._prop("k_candles", glm.vec3(ax + sx * (w1 / 2 - 0.45), fy + 0.32 * (k + 1), f1 + 0.4),
+                self._prop("k_candles", glm.vec3(ax + sx * (w1 / 2 - 0.45), fy + 0.32 * (k + 2), f1 + 0.4),
                            float(self.rng.uniform(0, 6.28)), 0.85)
         f0 = steps[0][1]
         self.add("velvet", M.transform(M.box(2.4, 0.02, f0 - z_a, uv_scale=0.5), T(ax, fy + 0.012, (f0 + z_a) / 2)))
@@ -664,7 +680,12 @@ class KeepWorld(World):
         self._prop("k_frame", glm.vec3(self.portrait.x, self.portrait.y - 0.8 * self.portrait_scale, self.portrait.z),
                    math.pi, self.portrait_scale, tint=(0.8, 0.75, 0.6))
         self.point_lights.append(("candle", glm.vec3(ax, 7.0, top - 2.6)))       # light on the portrait
-        self.banners = [(glm.vec3(ax + sx * 2.7, 9.2, top - 0.25), "x") for sx in (-1, 1)]
+        self.banners = []                                                   # (Miro: no red cloths)
+        # the entrance hall: on its east side two empty rooms open off it (a sunken pit and a
+        # high ledge, Miro: "a hollow space with nothing in it"): one clean wall across both
+        self._model_box(sp, 9.9, 18.2, -1.35, -0.98, 0.3, 6.6, "hall_wall")
+        a_, b_ = sp.point(9.9, -1.35), sp.point(18.2, -0.98)
+        self.boxes.append((min(a_.x, b_.x), max(a_.x, b_.x), min(a_.z, b_.z), max(a_.z, b_.z)))
         # the blind niche to the right of the alcove (Miro: "a weird carved corner you can't
         # go into"): walled up
         self._model_box(sp, -17.8, -12.8, 3.05, 6.7, 1.1, 6.5, "hall_wall")
@@ -676,8 +697,8 @@ class KeepWorld(World):
             self._prop("k_candles", self.tomb + q, float(self.rng.uniform(0, 6.28)))
             self.point_lights.append(("candle", self.tomb + q + glm.vec3(0, 0.55, 0)))
         # fires: in the four corners of the nave, and either side of the dais
-        for q in (glm.vec3(wx_w + 1.0, 0, z_a + 1.0), glm.vec3(wx_e - 1.0, 0, z_a + 1.0),
-                  glm.vec3(wx_w + 1.0, 0, sc.z - 6.0), glm.vec3(wx_e - 1.0, 0, sc.z - 6.0),
+        for q in (glm.vec3(wx_w + 2.4, 0, z_a + 1.8), glm.vec3(wx_e - 2.4, 0, z_a + 1.8),
+                  glm.vec3(wx_w + 1.7, 0, sc.z - 6.0), glm.vec3(wx_e - 1.7, 0, sc.z - 6.0),
                   glm.vec3(ax - 7.0, 0, top - 7.6), glm.vec3(ax + 7.0, 0, top - 7.6)):
             q.y = fy
             self._prop("k_brazier", q, 0.0, 1.4, block=0.95)
@@ -709,12 +730,14 @@ class KeepWorld(World):
             self._prop("k_brazier", q, 0.0, 1.5, block=1.0)
             self.fires.append(q + glm.vec3(0, 1.65, 0))
             self.point_lights.append(("fire", q + glm.vec3(0, 2.3, 0)))
-        # the scan's wall beside the doorway is ragged and hollow (Miro, 9 Dec): a clean
-        # stone wall in front of it, on both sides of the door
-        for by0, by1 in ((6.5, 7.7), (2.6, 4.15)):
-            self._model_box(st, -6.3, -5.95, by0, by1, 0.0, 9.0, "hall_wall")
-            a, b = st.point(-6.3, by0, 0.0), st.point(-5.95, by1, 0.0)
-            self.boxes.append((min(a.x, b.x), max(a.x, b.x), min(a.z, b.z), max(a.z, b.z)))
+        # beside the doorway the scan's wall stops short of the passage from the great hall,
+        # leaving a pocket with a step in it (Miro, 9 Dec: "a pit with no purpose"): the wall is
+        # carried on, solid, to the passage's own walls on both sides
+        for x0, x1, z0, z1 in ((hc.x + 11.0, hc.x + 13.3, hc.z + 4.4, hc.z + 6.78),
+                               (hc.x + 11.0, hc.x + 13.3, hc.z + 9.15, hc.z + 10.6)):
+            self.add("hall_wall", M.transform(M.box(x1 - x0, 9.0, z1 - z0, uv_scale=0.25),
+                                              T((x0 + x1) / 2, 4.5, (z0 + z1) / 2)))
+            self.boxes.append((x0, x1, z0, z1))
         for by in (-4.5, 4.5):                             # and up on the gallery
             q = st.point(6.0, by, 4.5 * s)
             self._prop("k_brazier", q, 0.0, 1.3)
@@ -761,40 +784,48 @@ class KeepWorld(World):
                 return False                                  # a thin wall (seen from the side)
         return True
 
-    def _build_roots(self, hc):
-        """THE GREATER SPIRIT has no body: it is the OLD WOOD itself.  Its roots break
-        through the walls and the vault of the heart and reach for the altar, where iron
-        chains hold them down.  Built by RECURSION (each root splits into thinner ones),
-        like the bare trees outside.  Returned as one mesh: it glows, so it is drawn by
-        KeepGame with a pulsing light."""
-        rng = self.rng
+    def _build_heart_tree(self, base):
+        """THE GREATER SPIRIT has no body: it is the OLD WOOD itself - here, one great dead tree
+        in the heart of the keep.  Built by RECURSION like the forest's bare trees (each branch
+        splits into two or three thinner ones), with a flare of roots at its foot that dive back
+        into the floor.  Returned as one mesh: KeepGame draws it with a slow pale breath of light."""
+        rng = np.random.default_rng(1977)
         geos = []
 
-        def grow(a, d, r, depth):
-            """One root: a CHAIN of short, slightly bent pieces (so it twists like wood),
-            thinning as it goes; then it splits into two thinner roots."""
-            if depth == 0 or r < 0.03:
+        def grow(p, d, length, radius, depth):
+            # a crooked limb of three pieces, thinning as it goes
+            q = p
+            for i in range(3):
+                bend = glm.vec3(rng.uniform(-0.18, 0.18), rng.uniform(-0.05, 0.05), rng.uniform(-0.18, 0.18))
+                d = glm.normalize(d + bend)
+                e = q + d * (length / 3)
+                r0, r1 = radius * (1 - 0.1 * i), radius * (0.9 - 0.1 * i)
+                sides = 12 if radius > 0.3 else 8 if radius > 0.1 else 5
+                geos.append(M.segment(q, e, r0, r1, sides, 0.5))
+                if radius > 0.1:
+                    geos.append(M.transform(M.sphere(r1 * 1.02, sides, 5), T(e.x, e.y, e.z)))   # (no gap at the joint)
+                q = e
+            if depth == 0:
                 return
-            steps = int(rng.integers(4, 7))
-            for _ in range(steps):
-                d = glm.normalize(d + glm.vec3(rng.uniform(-0.35, 0.35), rng.uniform(-0.25, 0.15), rng.uniform(-0.35, 0.35)))
-                length = rng.uniform(0.6, 1.2)
-                b = a + d * length
-                r2 = r * rng.uniform(0.86, 0.95)
-                geos.append(M.segment(a, b, r, r2, 10, length))             # no step at the joint ...
-                geos.append(M.transform(M.sphere(r2, 10, 7), T(b.x, b.y, b.z)))  # ... and a round elbow
-                if rng.random() < 0.12:                                   # now and then a knot
-                    geos.append(M.transform(M.sphere(r * 1.18, 9, 6), T(a.x, a.y, a.z)))
-                a, r = b, r2
-            for _ in range(2 if depth > 1 else int(rng.integers(1, 3))):
-                grow(a, d, r * rng.uniform(0.55, 0.75), depth - 1)
+            for _ in range(2 if rng.random() < 0.6 else 3):
+                axis = glm.normalize(glm.cross(d, glm.vec3(rng.uniform(-1, 1), rng.uniform(-0.2, 0.2), rng.uniform(-1, 1))))
+                nd = glm.vec3(glm.rotate(glm.mat4(1.0), rng.uniform(0.4, 0.85), axis) * glm.vec4(d, 0))
+                nd = glm.normalize(nd + glm.vec3(0, 0.1, 0))
+                grow(q, nd, length * rng.uniform(0.66, 0.8), radius * 0.6, depth - 1)
 
-        top = hc + glm.vec3(0, 1.4, 0)
-        for k in range(10):                              # big roots from high on the walls / the vault
-            ang = k * 2 * math.pi / 10 + rng.uniform(-0.2, 0.2)
-            start = hc + glm.vec3(math.cos(ang) * 11.0, rng.uniform(5.0, 8.5), math.sin(ang) * 11.0)
-            d = glm.normalize(top - start)
-            grow(start, d, rng.uniform(0.35, 0.5), 4)
+        trunk = glm.vec3(base.x, -0.4, base.z)
+        grow(trunk, glm.normalize(glm.vec3(0.05, 1, -0.08)), 4.6, 1.3, 6)
+        # the root flare: thick roots leave the trunk and dive back into the floor
+        for k in range(7):
+            ang = k * 2 * math.pi / 7 + rng.uniform(-0.25, 0.25)
+            out = glm.vec3(math.cos(ang), 0, math.sin(ang))
+            a = glm.vec3(base.x, 1.3, base.z) + out * 0.75
+            m = glm.vec3(base.x, 0.25, base.z) + out * rng.uniform(1.6, 2.1)
+            e = glm.vec3(base.x, -0.35, base.z) + out * rng.uniform(2.6, 3.3)
+            r = rng.uniform(0.42, 0.55)
+            geos.append(M.segment(a, m, r, r * 0.6, 10, 0.5))
+            geos.append(M.transform(M.sphere(r * 0.6, 10, 5), T(m.x, m.y, m.z)))
+            geos.append(M.segment(m, e, r * 0.6, r * 0.3, 10, 0.5))
         return M.Mesh(M.merge(geos))
 
     # ---- what the game asks a world for -------------------------------------
@@ -990,6 +1021,7 @@ class KeepGame:
         w = self.world = game.world
         self.flames = {"elinor": w.tomb + glm.vec3(0, 2.7, 0), "wren": w.wren + glm.vec3(0, 1.3, 0)}
         self.taken = set()
+        w.cell_gate.cond = lambda: "elinor" in self.taken     # Wren's gate opens for the mother's flame
         self.queue = []
         t = 3.0
         for line in INTRO_LINES:
@@ -1044,14 +1076,22 @@ class KeepGame:
         w.update_gate(dt, p, g.sound)
         w.update_doors(dt, p, g.sound)
         self._speak(dt)
-        for tip in w.torches:                              # the wall torches burn
-            if glm.length(tip - p) < 22 and g.rng.random() < dt * 22:
-                g.particles.emit(tip, 1, (0.04, 0.02, 0.04), (0, 1.0, 0), (0.12, 0.25, 0.12),
-                                 (1.0, 0.42 + 0.15 * g.rng.random(), 0.08, 0.6), 0.4, 0.12)
-        wf = self.flames["wren"]
-        if "wren" not in self.taken and math.hypot(wf.x - p.x, wf.z - p.z) < 5.0:
-            to = glm.vec3(p.x, wf.y, p.z) - wf                     # Wren's flame drifts out to you, through the bars
-            self.flames["wren"] = wf + to * min(1.0, dt * 0.8)
+        for tip in w.torches:                              # the wall torches burn: a small amber fire
+            if glm.length(tip - p) < 30:
+                n = int(dt * 50 + g.rng.random())
+                if n:
+                    g.particles.emit(tip, n, (0.07, 0.02, 0.07), (0, 1.1, 0), (0.15, 0.3, 0.15),
+                                     (1.0, 0.45 + 0.2 * g.rng.random(), 0.12, 0.85), 0.45, 0.2)
+                if g.rng.random() < dt * 3:
+                    g.particles.emit(tip + glm.vec3(0, 0.2, 0), 1, (0.1, 0.05, 0.1), (0, 1.8, 0), (0.4, 0.6, 0.4),
+                                     (1.0, 0.6, 0.2, 1.0), 1.6, 0.025)
+        gate = w.cell_gate                                  # the cell's gate: shut till the mother's flame is taken
+        if "elinor" not in self.taken and glm.length(glm.vec3(p.x, 0, p.z) - gate.centre) < 2.6:
+            if not getattr(self, "_iron_said", False):
+                self._iron_said = True
+                g.say("The iron will not yield. Not yet.", 3.5)
+        else:
+            self._iron_said = False
         for n, f in list(self.flames.items()):
             if n in self.taken:
                 continue
@@ -1151,7 +1191,7 @@ class KeepGame:
             fl = 1.0 + 0.12 * math.sin(t * 17 + len(n))
             g.draw(g.meshes["sphere"], glm.scale(T(f.x, f.y, f.z), glm.vec3(0.22, 0.46 * fl, 0.22)), "white",
                    (0, 0, 0), (1.1, 1.6, 2.4))
-        # the spirit's roots: dark wood with a slow, pale breath of light inside
+        # the heart-tree: dark wood with a slow, pale breath of light inside
         pulse = 0.55 + 0.45 * math.sin(t * 1.3) ** 2
         if self.finale is not None:
             pulse += 0.6 * min(1.0, self.finale / 6.0)
@@ -1165,11 +1205,11 @@ class KeepGame:
         for k, (sz, a) in enumerate(((0.55, 1.0), (0.32, 1.6))):
             g.draw(g.meshes["sphere"], glm.scale(T(c.x, c.y + 0.1 * math.sin(t * 0.8), c.z), glm.vec3(sz * breath)),
                    "white", (0, 0, 0), (0.9 * a * breath, 1.2 * a * breath, 0.95 * a * breath))
-        # chains: from the altar's corners up to the roots, holding them down
+        # chains: from the altar's corners to the heart-tree, holding it down
         for sx in (-1, 1):
             for sz in (-1, 1):
                 base = w.heart_centre + glm.vec3(sx * 1.7, 1.1, sz * 0.9)
-                top = w.stump + glm.vec3(sx * (1.0 + 0.5 * (sz < 0)), 2.6 + 0.7 * (sz > 0), -1.2)
+                top = w.stump + glm.vec3(sx * 0.62, 2.3 + 0.8 * (sz > 0), -0.95)     # (on the trunk)
                 self._rod(base, top, 0.06)
         # the banners (cloth)
         for _, cl in self.banners:
