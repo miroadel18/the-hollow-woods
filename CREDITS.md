@@ -74,3 +74,9 @@ Sound effects from Freesound, all **CC0** (public domain), picked by Miro:
 - **Medieval Gothic Wooden Throne** by Galaxy Abundant, CC-BY - https://sketchfab.com/3d-models/medieval-gothic-wooden-throne-b85a9e4ca9e64e6b95c33c1ed628d21f
 - **Gothic wooden door** by lvv_dsgn.99, CC-BY - https://sketchfab.com/3d-models/gothic-wooden-door-f9da39ab77a54be5a13dc1389b3c31d2 (the castle's great doors, 5.2x)
 - The castle outside (assets/k_castle) is the same castle model as Chapter I's backdrop, with a 12 m gate cut into its front wall.
+
+## Added 9 Dec (the heart and the throne)
+
+- **Tree Stump with big Roots [Free]** by RodoxDE, CC-BY 4.0 - https://sketchfab.com/3d-models/tree-stump-with-big-roots-free-bd60213e01574f94a715d01936f4ee82 (the spirit's heartwood behind the altar, assets/k_stump)
+- **Roots on hill FREE** by roxyjungle, CC-BY 4.0 - https://sketchfab.com/3d-models/roots-on-hill-free-c49141080d11477e83263c905c2de0d0 (roots in the corners of the heart, assets/k_rootshill)
+- The throne in the great hall is now the **Demon King Throne** (credited above, assets/k_throne).

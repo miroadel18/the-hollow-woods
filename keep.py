@@ -459,6 +459,15 @@ class KeepWorld(World):
                 self.fires.append(q + glm.vec3(0, 1.45, 0))
                 self.point_lights.append(("fire", q + glm.vec3(0, 2.0, 0)))
         self.roots = self._build_roots(hc)
+        # the spirit's old heartwood: a great scanned stump behind the altar, and scanned roots
+        # bursting out of the corners of the room (Sketchfab, CC-BY: see CREDITS.md)
+        self.stump = hc + glm.vec3(0, 0, 6.0)
+        self._prop("k_stump", self.stump, math.pi, 2.5, tint=(0.62, 0.44, 0.34))
+        self.circles.append((self.stump.x, self.stump.z, 4.2))
+        for k, (dx, dz) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1))):
+            q = hc + glm.vec3(dx * 7.6, 0, dz * 7.6)
+            self._prop("k_rootshill", q, math.atan2(-dx, -dz) + 0.4 * k, 2.2, tint=(0.6, 0.55, 0.5))
+            self.circles.append((q.x, q.z, 2.4))
         self.spirit = hc + glm.vec3(0, 3.6, 0)
         self.point_lights.insert(0, ("spirit", self.spirit))          # the spirit's own pale light
         sp = self.sponza
@@ -736,9 +745,6 @@ class KeepWorld(World):
             start = hc + glm.vec3(math.cos(ang) * 11.0, rng.uniform(5.0, 8.5), math.sin(ang) * 11.0)
             d = glm.normalize(top - start)
             grow(start, d, rng.uniform(0.35, 0.5), 4)
-        for k in range(6):                               # and down from the vault straight above
-            start = hc + glm.vec3(rng.uniform(-4, 4), WALL_H, rng.uniform(-4, 4))
-            grow(start, glm.vec3(0, -1, 0), rng.uniform(0.25, 0.38), 3)
         return M.Mesh(M.merge(geos))
 
     # ---- what the game asks a world for -------------------------------------
@@ -1103,7 +1109,7 @@ class KeepGame:
         for sx in (-1, 1):
             for sz in (-1, 1):
                 base = w.heart_centre + glm.vec3(sx * 1.7, 1.1, sz * 0.9)
-                top = w.heart_centre + glm.vec3(sx * 3.6, 6.5, sz * 3.3)
+                top = w.stump + glm.vec3(sx * (1.0 + 0.5 * (sz < 0)), 2.6 + 0.7 * (sz > 0), -1.2)
                 self._rod(base, top, 0.06)
         # the banners (cloth)
         for _, cl in self.banners:
