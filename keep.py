@@ -56,11 +56,11 @@ MAP = [
     "##uuuuuuudd########",
     "##########k########",
     "##########k########",
-    "##ssssppppk########",
-    "##ssssppppk########",
-    "##sssspppp#########",
-    "##sssspppp#########",
-    "##sssspppp#########",
+    "ssssssppppk########",
+    "ssssssppppk########",
+    "sssssspppp#########",
+    "sssssspppp#########",
+    "sssssspppp#########",
     "######pppp#########",
     "######pppp#########",
     "######pppp#########",
@@ -390,13 +390,15 @@ class KeepWorld(World):
         e = p + glm.vec3(n[0], 0, n[1]) * (CELL / 2 - 0.62)          # (the kit's wall face)
         self._wall_torch_at(glm.vec3(e.x, up, e.z), n)
 
-    def _bars(self, x0, x1, z, h):
-        """A row of iron bars from x0 to x1 (at z), h high: rods, and rails top and bottom."""
+    def _bars(self, x0, x1, z, h, y0=0.0):
+        """A row of iron bars from x0 to x1 (at z), from y0 up to h: rods, and a rail every 2 m."""
         n = max(2, int(round(abs(x1 - x0) / 0.24)))
         for i in range(n + 1):
             x = x0 + (x1 - x0) * i / n
-            self.add("iron", M.segment(glm.vec3(x, 0.0, z), glm.vec3(x, h, z), 0.032, 0.032, 6))
-        for y in (0.12, h * 0.55, h - 0.1):
+            self.add("iron", M.segment(glm.vec3(x, y0, z), glm.vec3(x, h, z), 0.032, 0.032, 6))
+        k = max(1, int(round((h - y0) / 2.0)))
+        for j in range(k + 1):
+            y = y0 + 0.12 + (h - y0 - 0.24) * j / k
             self.add("iron", M.segment(glm.vec3(x0, y, z), glm.vec3(x1, y, z), 0.05, 0.05, 6))
 
     def _web(self, pos, yaw, k=0, scale=1.6):
@@ -438,8 +440,9 @@ class KeepWorld(World):
         zf, back = Z(0.92), Z(-3.6)                        # the line of the bars; the cell's back wall
         xa, xb = X(4.3), X(-4.3)                           # the cell's two side walls
         room_w, room_e = C(5, 9).x - CELL / 2, C(5, 10).x + CELL / 2
-        for x0, x1 in ((room_w, xa), (xb, room_e)):
-            self._bars(x0, x1, zf, 4.25)
+        for x0, x1 in ((room_w, xa), (xb, room_e)):        # (Miro: right up into the vault)
+            self._bars(x0, x1, zf, WALL_H + 0.6)
+        self._bars(xa, xb, zf, WALL_H + 0.6, y0=(4.23 - 0.56) * k)          # and above the cell
         g0, g1 = X(3.85), X(1.2)                           # the gate
         walls = [(room_w, g0, zf - 0.15, zf + 0.15), (g1, room_e, zf - 0.15, zf + 0.15),
                  (xa - 0.25, xa + 0.25, zf, back), (xb - 0.25, xb + 0.25, zf, back),
@@ -627,11 +630,19 @@ class KeepWorld(World):
                 self._prop(name, sp.point(x, by, hy), 0.0, 1.6, tint=(0.5, 0.47, 0.44))
                 leaves.append((self.props[-1], sp.point(x, by, hy), sp.a + turn, sign, 1.6))
             self.autodoors.append(AutoDoor(leaves, sp.point(-12.278, by, 0), sp.point(-10.883, by, 0)))
-            y_in, y_out = (by, -10.0) if by < 0 else (by, 10.0)
+            # (west: the door stands at the back of a short bay; the passage is lined from
+            # the nave on - Miro, 9 Dec: "on the left it has no wall and can be entered")
+            y_in, y_out = (by, -10.0) if by < 0 else (6.45, 10.0)
             y0, y1 = min(y_in, y_out), max(y_in, y_out)
             for x0, x1, z0, z1, mat in ((-12.45, -12.27, 1.1, 3.42, "hall_wall"), (-10.89, -10.71, 1.1, 3.42, "hall_wall"),
                                         (-12.45, -10.71, 3.42, 3.62, "hall_wall"), (-12.27, -10.89, 0.98, 1.1, "hall_floor")):
                 self._model_box(sp, x0, x1, y0, y1, z0, z1, mat)
+        # the west bay before that door: walled up beside and above the passage, floor to vault
+        self._model_box(sp, -13.7, -12.27, 6.4, 6.62, 1.1, 7.2, "hall_wall")
+        self._model_box(sp, -12.45, -10.6, 6.4, 6.62, 3.42, 7.2, "hall_wall")
+        for x0_, x1_, y0_, y1_ in ((-13.7, -12.27, 6.4, 9.4),):
+            a_, b_ = sp.point(x0_, y0_), sp.point(x1_, y1_)
+            self.boxes.append((min(a_.x, b_.x), max(a_.x, b_.x), min(a_.z, b_.z), max(a_.z, b_.z)))
         self.add("bricks", M.transform(M.box(32, 0.3, 64, uv_scale=0.1), T(sc.x, -2.1, sc.z)))   # (the map)
         # THE HALL'S TRUE AXIS: the model's nave is centred on model y = 0.5, not 0 (its walls
         # stand at y = -5.5 and 6.5), so everything on the axis is set on ax, not on sc.x
@@ -717,9 +728,15 @@ class KeepWorld(World):
         # Margam's staircase at TWICE its size (Miro, 9 Dec: "a big hall with a staircase in
         # it").  It grows away from its doorway, which stays where the great hall's west
         # passage meets it: model (-6.33..-8, 4.2..6.47) -> world (hc.x+9.5..12, hc.z+6.3..9.7)
+        # Miro, 9 Dec (later): "the hall bigger, the staircase the same, a space in front of it".
+        # So the staircase room stands 12 m further back, its doorway wall is cut away
+        # (Blender, --hole: model x -8.7..-6.2 up to 13 m) and a stone FORE-HALL is built
+        # between it and the passage from the great hall: one open hall, the stair at its end.
         s = 2.0
-        c = glm.vec3(hc.x + 9.5 - 6.333 * s, 0.0, hc.z + 8.0 - 5.333 * s)
-        doors = [(hc.x + 9.5, hc.x + 12.0, hc.z + 6.3, hc.z + 9.7, 0.0)]
+        c = glm.vec3(hc.x + 9.5 - 6.333 * s - 12.0, 0.0, hc.z + 8.0 - 5.333 * s)
+        xa, x1 = c.x + 12.2, hc.x + 11.8                    # the fore-hall: from the cut to the passage
+        zs, zn = c.z - 14.9, c.z + 13.0                     # its south and north walls (the room's own)
+        doors = [(xa - 0.3, c.x + 17.6, zs, zn, 0.1)]      # (where the wall was cut away: floor)
         self.stair = st = BigRoom(self, "k_stair", c, math.pi, s, 0.0, (0.45, 0.42, 0.39), (15.2, 16.0), doors)
         self.big.append(st)
         self.add("bricks", M.transform(M.box(32, 0.3, 32, uv_scale=0.1), T(c.x, -0.3, c.z)))
@@ -730,14 +747,29 @@ class KeepWorld(World):
             self._prop("k_brazier", q, 0.0, 1.5, block=1.0)
             self.fires.append(q + glm.vec3(0, 1.65, 0))
             self.point_lights.append(("fire", q + glm.vec3(0, 2.3, 0)))
-        # beside the doorway the scan's wall stops short of the passage from the great hall,
-        # leaving a pocket with a step in it (Miro, 9 Dec: "a pit with no purpose"): the wall is
-        # carried on, solid, to the passage's own walls on both sides
-        for x0, x1, z0, z1 in ((hc.x + 11.0, hc.x + 13.3, hc.z + 4.4, hc.z + 6.78),
-                               (hc.x + 11.0, hc.x + 13.3, hc.z + 9.15, hc.z + 10.6)):
-            self.add("hall_wall", M.transform(M.box(x1 - x0, 9.0, z1 - z0, uv_scale=0.25),
-                                              T((x0 + x1) / 2, 4.5, (z0 + z1) / 2)))
-            self.boxes.append((x0, x1, z0, z1))
+        # THE FORE-HALL: floor, walls, a flat stone ceiling level with the top of the cut
+        H = 13.4
+        xm = (xa + x1) / 2
+        self.add("hall_floor", M.transform(M.box(x1 - xa + 0.8, 0.2, zn - zs, uv_scale=0.18), T(xm - 0.4, -0.1, (zs + zn) / 2)))
+        self.add("hall_wall", M.transform(M.box(x1 - xa + 1.5, 0.8, zn - zs + 1.4, uv_scale=0.12), T(xm - 0.35, H + 0.4 - 0.8, (zs + zn) / 2)))
+        d0, d1 = hc.z + 6.85, hc.z + 9.15                   # the doorway from the great hall
+        walls = [(xa - 0.4, x1 + 0.7, zn, zn + 0.7, 0.0, H), (xa - 0.4, x1 + 0.7, zs - 0.7, zs, 0.0, H),
+                 (x1, x1 + 0.7, zs, d0, 0.0, H), (x1, x1 + 0.7, d1, zn, 0.0, H), (x1, x1 + 0.7, d0, d1, 3.75, H)]
+        for x0_, x1_, z0_, z1_, y0_, y1_ in walls:
+            self.add("hall_wall", M.transform(M.box(x1_ - x0_, y1_ - y0_, z1_ - z0_, uv_scale=0.25),
+                                              T((x0_ + x1_) / 2, (y0_ + y1_) / 2, (z0_ + z1_) / 2)))
+            if y0_ == 0.0:
+                self.boxes.append((x0_, x1_, z0_, z1_))
+        for q in (glm.vec3(xm, 0, zs + 2.0), glm.vec3(xm, 0, zn - 2.0)):     # fires along the side walls
+            self._prop("k_brazier", q, 0.0, 1.5, block=1.0)
+            self.fires.append(q + glm.vec3(0, 1.65, 0))
+            self.point_lights.append(("fire", q + glm.vec3(0, 2.3, 0)))
+        for z_ in (c.z - 9.0, c.z - 1.0):                                    # torches on the end wall
+            self._wall_torch_at(glm.vec3(x1, 2.6, z_), (1, 0))
+        ch = glm.vec3(xm, H - 5.5, c.z - 1.0)                                # and a chandelier
+        self._prop("k_chandelier", ch, 0.0, 2.6, tint=(0.6, 0.55, 0.5))
+        self.add("iron", M.segment(ch + glm.vec3(0, 3.3, 0), glm.vec3(ch.x, H, ch.z), 0.06, 0.06, 5))
+        self.point_lights.append(("chandelier", ch + glm.vec3(0, 0.7, 0)))
         for by in (-4.5, 4.5):                             # and up on the gallery
             q = st.point(6.0, by, 4.5 * s)
             self._prop("k_brazier", q, 0.0, 1.3)
