@@ -946,6 +946,9 @@ class Game:
             elif name == "chandelier":                   # Chapter III: the throne hall's candles
                 f = 1.0 + 0.12 * math.sin(t * 9 + p.x) * math.sin(t * 3.1)
                 lights.append((p, (1.9 * f, 1.1 * f, 0.45 * f), 24.0))
+            elif name == "throne":                       # Chapter III: a deep red glow on the lord's seat
+                f = 1.0 + 0.1 * math.sin(t * 2.3) * math.sin(t * 0.9)
+                lights.append((p, (2.6 * f, 0.75 * f, 0.3 * f), 13.0))
             elif name == "walltorch":                    # Chapter III: torches on the keep's walls
                 f = 1.0 + 0.2 * math.sin(t * 11.0 + p.x) * math.sin(t * 4.3 + p.z) + 0.07 * math.sin(t * 27 + p.z)
                 lights.append((p, (2.1 * f, 1.0 * f, 0.32 * f), 15.0))

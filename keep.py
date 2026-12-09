@@ -256,6 +256,7 @@ class KeepWorld(World):
     MATERIALS = dict(World.MATERIALS)
     MATERIALS["hall_wall"] = ("hall_wall", (0.42, 0.4, 0.38), 0.08, 12, {})       # Sponza's own stone
     MATERIALS["hall_floor"] = ("hall_floor", (0.45, 0.43, 0.41), 0.15, 20, {})
+    MATERIALS["velvet"] = ("wool", (0.2, 0.022, 0.02), 0.05, 6, {"on_minimap": False})   # the lord's red runner
     MATERIALS["ceiling"] = ("bricks", (0.25, 0.23, 0.22), 0.05, 8, {"on_minimap": False})
 
     def __init__(self, cfg, textures):
@@ -599,18 +600,30 @@ class KeepWorld(World):
                                         (-12.45, -10.71, 3.42, 3.62, "hall_wall"), (-12.27, -10.89, 0.98, 1.1, "hall_floor")):
                 self._model_box(sp, x0, x1, y0, y1, z0, z1, mat)
         self.add("bricks", M.transform(M.box(32, 0.3, 64, uv_scale=0.1), T(sc.x, -2.1, sc.z)))   # (the map)
-        # the lord's HIGH SEAT at the far end: a dais of three steps, the throne, his portrait
+        # the lord's HIGH SEAT at the far end: a red runner the length of the hall, a dais of
+        # four steps, the black horned throne, torn banners and fire either side of it
         top = sc.z + 25.0
-        for k, (w, d) in enumerate(((11.0, 6.0), (8.0, 4.6), (5.0, 3.2))):
-            self.add("hall_floor", M.transform(M.box(w, 0.32, d, uv_scale=0.3), T(sc.x, 0.16 + 0.32 * k, top - 3.6 + 0.7 * k)))
-        self.boxes.append((sc.x - 5.5, sc.x + 5.5, top - 6.6, top))
-        self.throne = glm.vec3(sc.x, 0.96, top - 2.6)
-        self._prop("k_throne2", self.throne, math.pi, 3.6, tint=(0.5, 0.42, 0.38))
+        for k, (w, d) in enumerate(((12.4, 8.0), (10.0, 6.6), (7.6, 5.2), (5.4, 3.8))):
+            self.add("hall_floor", M.transform(M.box(w, 0.32, d, uv_scale=0.3), T(sc.x, 0.16 + 0.32 * k, top - d / 2)))
+        self.boxes.append((sc.x - 6.2, sc.x + 6.2, top - 8.0, top))
+        for k, z0 in enumerate((top - 8.0, top - 6.6, top - 5.2)):       # the runner climbs the steps
+            self.add("velvet", M.transform(M.box(2.4, 0.03, 1.42, uv_scale=0.5), T(sc.x, 0.335 + 0.32 * k, z0 + 0.7)))
+        self.add("velvet", M.transform(M.box(2.4, 0.02, top - 8.0 - (sc.z - 30.0), uv_scale=0.5),
+                                       T(sc.x, 0.012, (top - 8.0 + sc.z - 30.0) / 2)))
+        self.throne = glm.vec3(sc.x, 1.28, top - 2.0)
+        self._prop("k_throne", self.throne, math.pi, 2.4, tint=(0.42, 0.38, 0.38))
+        self.point_lights.append(("throne", glm.vec3(sc.x, 7.5, top - 5.5)))     # a red glow falls on the seat
         self.portrait_scale = 2.0
-        self.portrait = glm.vec3(sc.x, 9.0, top + 0.2)
+        self.portrait = glm.vec3(sc.x, 9.5, top + 0.2)
         self._prop("k_frame", glm.vec3(self.portrait.x, self.portrait.y - 0.8 * self.portrait_scale, self.portrait.z),
                    math.pi, self.portrait_scale, tint=(0.8, 0.75, 0.6))
-        self.point_lights.append(("candle", glm.vec3(sc.x, 6.5, top - 3.0)))       # light on the portrait
+        self.point_lights.append(("candle", glm.vec3(sc.x, 7.0, top - 3.0)))       # light on the portrait
+        self.banners = [(glm.vec3(sc.x + sx * 4.4, 9.4, top + 0.05), "x") for sx in (-1, 1)]
+        for sx in (-1, 1):                                                         # candles on the steps
+            for k in range(3):
+                self._prop("k_candles", glm.vec3(sc.x + sx * (1.9 + 0.2 * k), 0.32 * (k + 1), top - 7.3 + 1.4 * k),
+                           float(self.rng.uniform(0, 6.28)), 0.9)
+            self.point_lights.append(("candle", glm.vec3(sc.x + sx * 2.1, 1.3, top - 6.0)))
         # Elinor's tomb, where the lord may look upon her from his high seat
         self.tomb = glm.vec3(sc.x, 0.0, sc.z + 12.0)
         self._prop("k_tomb", self.tomb, math.pi / 2, 2.2, tint=(0.72, 0.72, 0.74), block=2.6)
@@ -619,7 +632,7 @@ class KeepWorld(World):
             self.point_lights.append(("candle", self.tomb + q + glm.vec3(0, 0.55, 0)))
         # fires down the colonnade, and beside the throne
         for q in (glm.vec3(-6.0, 0, -16.0), glm.vec3(6.0, 0, -16.0), glm.vec3(-6.0, 0, 0.0), glm.vec3(6.0, 0, 0.0),
-                  glm.vec3(-6.4, 0, 23.4), glm.vec3(6.4, 0, 23.4)):
+                  glm.vec3(-7.2, 0, 20.6), glm.vec3(7.2, 0, 20.6)):
             q = sc + q
             self._prop("k_brazier", q, 0.0, 1.4, block=0.95)
             self.fires.append(q + glm.vec3(0, 1.55, 0))
@@ -629,7 +642,6 @@ class KeepWorld(World):
         for sx in (-1, 1):
             for dz in (-2.4, 2.4):
                 self._wall_torch_at(glm.vec3(sc.x + sx * 9.0, 2.6, self.side_z + dz), (sx, 0))
-        self.banners = []
 
     # ---- THE GRAND STAIR: Margam Castle's staircase, 1.5 times ----------------------------
     def _build_stair_hall(self):
@@ -710,9 +722,10 @@ class KeepWorld(World):
                 length = rng.uniform(0.6, 1.2)
                 b = a + d * length
                 r2 = r * rng.uniform(0.86, 0.95)
-                geos.append(M.segment(a, b, r * 1.05, r2, 7, length))
-                if rng.random() < 0.25:                                   # a knot
-                    geos.append(M.transform(M.sphere(r * 1.25, 7, 5), T(a.x, a.y, a.z)))
+                geos.append(M.segment(a, b, r, r2, 10, length))             # no step at the joint ...
+                geos.append(M.transform(M.sphere(r2, 10, 7), T(b.x, b.y, b.z)))  # ... and a round elbow
+                if rng.random() < 0.12:                                   # now and then a knot
+                    geos.append(M.transform(M.sphere(r * 1.18, 9, 6), T(a.x, a.y, a.z)))
                 a, r = b, r2
             for _ in range(2 if depth > 1 else int(rng.integers(1, 3))):
                 grow(a, d, r * rng.uniform(0.55, 0.75), depth - 1)
@@ -1035,15 +1048,20 @@ class KeepGame:
 
     def _update_banners(self, dt):
         w = self.world
-        if not self.banners or glm.length(w.banners[0] - self.game.player.pos) > 40:
+        if not self.banners or glm.length(w.banners[0][0] - self.game.player.pos) > 45:
             return
         t = self.game.time
-        for b, cl in self.banners:
-            side = 1.0 if b.x > w.portrait.x else -1.0
-            anchors = np.array([[b.x, b.y, b.z - 1.1 + 2.2 * i / 7] for i in range(8)])
+        for (b, axis), cl in self.banners:
             body = np.eye(4)
-            body[:3, 3] = [b.x + side * 5.0, 0.0, b.z]                 # (a far-away 'body': no collisions)
-            wind = (side * -0.25 + 0.15 * math.sin(t * 0.7 + b.z), 0.0, 0.2 * math.sin(t * 0.5))
+            if axis == "x":                                            # on a wall facing -z
+                anchors = np.array([[b.x - 1.1 + 2.2 * i / 7, b.y, b.z] for i in range(8)])
+                body[:3, 3] = [b.x, 0.0, b.z + 5.0]                    # (a far-away 'body': no collisions)
+                wind = (0.12 * math.sin(t * 0.6 + b.x), 0.0, -0.22 - 0.12 * math.sin(t * 0.7 + b.x))
+            else:
+                side = 1.0 if b.x > w.portrait.x else -1.0
+                anchors = np.array([[b.x, b.y, b.z - 1.1 + 2.2 * i / 7] for i in range(8)])
+                body[:3, 3] = [b.x + side * 5.0, 0.0, b.z]
+                wind = (side * -0.25 + 0.15 * math.sin(t * 0.7 + b.z), 0.0, 0.2 * math.sin(t * 0.5))
             cl.step(min(dt, 0.033), anchors, wind, np.linalg.inv(body), body,
                     lambda y: (np.zeros_like(y), np.zeros_like(y)), w.height)
 
@@ -1088,7 +1106,7 @@ class KeepGame:
                 top = w.heart_centre + glm.vec3(sx * 3.6, 6.5, sz * 3.3)
                 self._rod(base, top, 0.06)
         # the banners (cloth)
-        for b, cl in self.banners:
+        for _, cl in self.banners:
             if cl.pos is not None:
                 g.draw(cl.upload(), glm.mat4(1.0), "wool", (0.3, 0.07, 0.06))
 
@@ -1104,5 +1122,5 @@ class KeepGame:
         m = T(a.x, a.y, a.z)
         if glm.length(axis) > 1e-5:
             m = glm.rotate(m, math.acos(max(-1.0, min(1.0, d.y))), glm.normalize(axis))
-        g.draw(g.meshes["cyl"], glm.scale(m, glm.vec3(r * 2, length, r * 2)), "metal", (0.28, 0.27, 0.27),
+        g.draw(g.meshes["cyl"], glm.scale(m, glm.vec3(r * 2, length, r * 2)), "metal", (0.1, 0.095, 0.09),
                spec=0.6, shininess=40)
