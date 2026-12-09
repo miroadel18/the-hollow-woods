@@ -56,11 +56,11 @@ MAP = [
     "##uuuuuuudd########",
     "##########k########",
     "##########k########",
-    "######ppppk########",
-    "###sssppppk########",
-    "###ssspppp#########",
-    "###ssspppp#########",
-    "######pppp#########",
+    "##ssssppppk########",
+    "##ssssppppk########",
+    "##sssspppp#########",
+    "##sssspppp#########",
+    "##sssspppp#########",
     "######pppp#########",
     "######pppp#########",
     "######pppp#########",
@@ -617,72 +617,114 @@ class KeepWorld(World):
                                         (-12.45, -10.71, 3.42, 3.62, "hall_wall"), (-12.27, -10.89, 0.98, 1.1, "hall_floor")):
                 self._model_box(sp, x0, x1, y0, y1, z0, z1, mat)
         self.add("bricks", M.transform(M.box(32, 0.3, 64, uv_scale=0.1), T(sc.x, -2.1, sc.z)))   # (the map)
-        # the lord's HIGH SEAT at the far end: a red runner the length of the hall, a dais of
+        # THE HALL'S TRUE AXIS: the model's nave is centred on model y = 0.5, not 0 (its walls
+        # stand at y = -5.5 and 6.5), so everything on the axis is set on ax, not on sc.x
+        ax = sp.point(0.0, 0.5).x
+        self.hall_axis = ax
+        wx_e, wx_w = sp.point(0.0, -5.5).x, sp.point(0.0, 6.5).x          # the nave's two side walls
+        fy = 1.13 * 1.6 + sp.y0                                            # the floor of the model
+        # an even floor over the nave: the scan's floor has thin seams with smeared texture
+        # (dark lines that look like steps); one clean slab hides them
+        z_a, z_b = sp.point(10.45, 0.0).z, sp.point(-13.4, 0.0).z
+        self.add("hall_floor", M.transform(M.box(wx_e - wx_w - 0.1, 0.04, z_b - z_a, uv_scale=0.42),
+                                           T(ax, fy + 0.01, (z_a + z_b) / 2)))
+        fy += 0.03
+        # the lord's HIGH SEAT at the far end: a red runner the length of the nave, a dais of
         # four steps, the black horned throne, torn banners and fire either side of it
-        top = sc.z + 25.0
-        for k, (w, d) in enumerate(((12.4, 8.0), (10.0, 6.6), (7.6, 5.2), (5.4, 3.8))):
-            self.add("hall_floor", M.transform(M.box(w, 0.32, d, uv_scale=0.3), T(sc.x, 0.16 + 0.32 * k, top - d / 2)))
-        self.boxes.append((sc.x - 6.2, sc.x + 6.2, top - 8.0, top))
-        for k, z0 in enumerate((top - 8.0, top - 6.6, top - 5.2)):       # the runner climbs the steps
-            self.add("velvet", M.transform(M.box(2.4, 0.03, 1.42, uv_scale=0.5), T(sc.x, 0.335 + 0.32 * k, z0 + 0.7)))
-        self.add("velvet", M.transform(M.box(2.4, 0.02, top - 8.0 - (sc.z - 30.0), uv_scale=0.5),
-                                       T(sc.x, 0.012, (top - 8.0 + sc.z - 30.0) / 2)))
-        self.throne = glm.vec3(sc.x, 1.28, top - 2.0)
+        # The throne stands in the hall's end ALCOVE (6.4 m wide between low walls, model
+        # x < -13), its back to the end wall.  The lowest step is wide out in the nave.
+        top = sp.point(-17.15, 0.5).z                                       # the alcove's back wall
+        al = sp.point(-12.9, 0.5).z                                         # where the alcove begins
+        steps = [(11.0, top - 8.4), (6.2, top - 6.6), (5.2, top - 5.0), (4.2, top - 3.4)]   # (width, front)
+        for k, (w, f) in enumerate(steps):
+            y = fy + 0.16 + 0.32 * k
+            if f < al:                                                      # out in the nave: wide ...
+                self.add("hall_floor", M.transform(M.box(w, 0.32, al - f, uv_scale=0.3), T(ax, y, (f + al) / 2)))
+                f = al
+            ww = min(w, 6.2)                                                # ... in the alcove: narrow
+            self.add("hall_floor", M.transform(M.box(ww, 0.32, top - f, uv_scale=0.3), T(ax, y, (f + top) / 2)))
+        self.boxes.append((ax - 5.5, ax + 5.5, steps[0][1], al))
+        self.boxes.append((ax - 3.1, ax + 3.1, al, top))
+        for k in range(3):                                                  # the runner climbs the steps
+            f0, f1 = steps[k][1], steps[k + 1][1]
+            self.add("velvet", M.transform(M.box(2.4, 0.03, f1 - f0, uv_scale=0.5), T(ax, fy + 0.335 + 0.32 * k, (f0 + f1) / 2)))
+            w1 = steps[k + 1][0]
+            for sx in (-1, 1):                                              # candles at the corners
+                self._prop("k_candles", glm.vec3(ax + sx * (w1 / 2 - 0.45), fy + 0.32 * (k + 1), f1 + 0.4),
+                           float(self.rng.uniform(0, 6.28)), 0.85)
+        f0 = steps[0][1]
+        self.add("velvet", M.transform(M.box(2.4, 0.02, f0 - z_a, uv_scale=0.5), T(ax, fy + 0.012, (f0 + z_a) / 2)))
+        for sx in (-1, 1):
+            self.point_lights.append(("candle", glm.vec3(ax + sx * 2.4, fy + 1.3, steps[1][1] + 0.6)))
+        self.throne = glm.vec3(ax, fy + 1.28, top - 1.8)
         self._prop("k_throne", self.throne, math.pi, 2.4, tint=(0.42, 0.38, 0.38))
-        self.point_lights.append(("throne", glm.vec3(sc.x, 7.5, top - 5.5)))     # a red glow falls on the seat
+        self.point_lights.append(("throne", glm.vec3(ax, 7.5, top - 5.0)))     # a red glow falls on the seat
         self.portrait_scale = 2.0
-        self.portrait = glm.vec3(sc.x, 9.5, top + 0.2)
+        self.portrait = glm.vec3(ax, 9.8, top - 0.1)
         self._prop("k_frame", glm.vec3(self.portrait.x, self.portrait.y - 0.8 * self.portrait_scale, self.portrait.z),
                    math.pi, self.portrait_scale, tint=(0.8, 0.75, 0.6))
-        self.point_lights.append(("candle", glm.vec3(sc.x, 7.0, top - 3.0)))       # light on the portrait
-        self.banners = [(glm.vec3(sc.x + sx * 4.4, 9.4, top + 0.05), "x") for sx in (-1, 1)]
-        for sx in (-1, 1):                                                         # candles on the steps
-            for k in range(3):
-                self._prop("k_candles", glm.vec3(sc.x + sx * (1.9 + 0.2 * k), 0.32 * (k + 1), top - 7.3 + 1.4 * k),
-                           float(self.rng.uniform(0, 6.28)), 0.9)
-            self.point_lights.append(("candle", glm.vec3(sc.x + sx * 2.1, 1.3, top - 6.0)))
-        # Elinor's tomb, where the lord may look upon her from his high seat
-        self.tomb = glm.vec3(sc.x, 0.0, sc.z + 12.0)
-        self._prop("k_tomb", self.tomb, math.pi / 2, 2.2, tint=(0.72, 0.72, 0.74), block=2.6)
-        for q in (glm.vec3(-2.8, 0, 3.6), glm.vec3(-2.8, 0, -3.6), glm.vec3(5.6, 0, 0)):
+        self.point_lights.append(("candle", glm.vec3(ax, 7.0, top - 2.6)))       # light on the portrait
+        self.banners = [(glm.vec3(ax + sx * 2.7, 9.2, top - 0.25), "x") for sx in (-1, 1)]
+        # the blind niche to the right of the alcove (Miro: "a weird carved corner you can't
+        # go into"): walled up
+        self._model_box(sp, -17.8, -12.8, 3.05, 6.7, 1.1, 6.5, "hall_wall")
+        # Elinor's tomb, on the axis, where the lord may look upon her from his high seat;
+        # a cluster of candles at its head and at its foot
+        self.tomb = glm.vec3(ax, fy, sc.z + 12.0)
+        self._prop("k_tomb", self.tomb, math.pi / 2, 2.6, tint=(0.72, 0.72, 0.74), block=2.9)
+        for q in (glm.vec3(0, 0, 4.6), glm.vec3(0, 0, -4.6)):
             self._prop("k_candles", self.tomb + q, float(self.rng.uniform(0, 6.28)))
             self.point_lights.append(("candle", self.tomb + q + glm.vec3(0, 0.55, 0)))
-        # fires down the colonnade, and beside the throne
-        for q in (glm.vec3(-6.0, 0, -16.0), glm.vec3(6.0, 0, -16.0), glm.vec3(-6.0, 0, 0.0), glm.vec3(6.0, 0, 0.0),
-                  glm.vec3(-7.2, 0, 20.6), glm.vec3(7.2, 0, 20.6)):
-            q = sc + q
+        # fires: in the four corners of the nave, and either side of the dais
+        for q in (glm.vec3(wx_w + 1.0, 0, z_a + 1.0), glm.vec3(wx_e - 1.0, 0, z_a + 1.0),
+                  glm.vec3(wx_w + 1.0, 0, sc.z - 6.0), glm.vec3(wx_e - 1.0, 0, sc.z - 6.0),
+                  glm.vec3(ax - 7.0, 0, top - 7.6), glm.vec3(ax + 7.0, 0, top - 7.6)):
+            q.y = fy
             self._prop("k_brazier", q, 0.0, 1.4, block=0.95)
             self.fires.append(q + glm.vec3(0, 1.55, 0))
             self.point_lights.append(("fire", q + glm.vec3(0, 2.2, 0)))
         # the two side doorways (to the grand stair, and down to the dungeon): torches either
-        # side of each, so they show from across the hall
-        for sx in (-1, 1):
+        # side of each, on the walls, so they show from across the hall
+        for wx, sx in ((wx_e - 0.05, 1), (wx_w + 0.05, -1)):
             for dz in (-2.4, 2.4):
-                self._wall_torch_at(glm.vec3(sc.x + sx * 9.0, 2.6, self.side_z + dz), (sx, 0))
+                self._wall_torch_at(glm.vec3(wx, 2.6, self.side_z + dz), (sx, 0))
 
     # ---- THE GRAND STAIR: Margam Castle's staircase, 1.5 times ----------------------------
     def _build_stair_hall(self):
         C = self.centre
         hc = C(11, 4)
+        # Margam's staircase at TWICE its size (Miro, 9 Dec: "a big hall with a staircase in
+        # it").  It grows away from its doorway, which stays where the great hall's west
+        # passage meets it: model (-6.33..-8, 4.2..6.47) -> world (hc.x+9.5..12, hc.z+6.3..9.7)
+        s = 2.0
+        c = glm.vec3(hc.x + 9.5 - 6.333 * s, 0.0, hc.z + 8.0 - 5.333 * s)
         doors = [(hc.x + 9.5, hc.x + 12.0, hc.z + 6.3, hc.z + 9.7, 0.0)]
-        self.stair = st = BigRoom(self, "k_stair", hc, math.pi, 1.5, 0.0, (0.45, 0.42, 0.39), (12.0, 12.0), doors)
+        self.stair = st = BigRoom(self, "k_stair", c, math.pi, s, 0.0, (0.45, 0.42, 0.39), (15.2, 16.0), doors)
         self.big.append(st)
-        self.add("bricks", M.transform(M.box(24, 0.3, 24, uv_scale=0.1), T(hc.x, -0.3, hc.z)))
-        for by in (-2.0, 2.0):                             # braziers flanking the foot of the stair
-            q = st.point(-4.2, by, 0.15)
-            self._prop("k_brazier", q, 0.0, 1.4, block=0.95)
-            self.fires.append(q + glm.vec3(0, 1.55, 0))
-            self.point_lights.append(("fire", q + glm.vec3(0, 2.2, 0)))
+        self.add("bricks", M.transform(M.box(32, 0.3, 32, uv_scale=0.1), T(c.x, -0.3, c.z)))
+        # braziers at the foot of the stair, each just outside its pillar (the scan is turned a
+        # little, so the two pillars are not level: model (-3.75, 1.25) and (-3.0, -2.25))
+        for bx, by in ((-4.35, 2.45), (-3.6, -3.45)):
+            q = st.point(bx, by, 0.15)
+            self._prop("k_brazier", q, 0.0, 1.5, block=1.0)
+            self.fires.append(q + glm.vec3(0, 1.65, 0))
+            self.point_lights.append(("fire", q + glm.vec3(0, 2.3, 0)))
+        # the scan's wall beside the doorway is ragged and hollow (Miro, 9 Dec): a clean
+        # stone wall in front of it, on both sides of the door
+        for by0, by1 in ((6.5, 7.7), (2.6, 4.15)):
+            self._model_box(st, -6.3, -5.95, by0, by1, 0.0, 9.0, "hall_wall")
+            a, b = st.point(-6.3, by0, 0.0), st.point(-5.95, by1, 0.0)
+            self.boxes.append((min(a.x, b.x), max(a.x, b.x), min(a.z, b.z), max(a.z, b.z)))
         for by in (-4.5, 4.5):                             # and up on the gallery
-            q = st.point(6.0, by, 4.5 * 1.5)
-            self._prop("k_brazier", q, 0.0, 1.2)
-            self.fires.append(q + glm.vec3(0, 1.35, 0))
-            self.point_lights.append(("fire", q + glm.vec3(0, 2.0, 0)))
-        ch = st.point(0.5, 0.5, 14.0)                      # a chandelier hangs in the stairwell
-        self._prop("k_chandelier", ch, 0.0, 2.6, tint=(0.6, 0.55, 0.5))
-        self.add("iron", M.segment(ch + glm.vec3(0, 3.4, 0), glm.vec3(ch.x, 27.0, ch.z), 0.06, 0.06, 5))
+            q = st.point(6.0, by, 4.5 * s)
+            self._prop("k_brazier", q, 0.0, 1.3)
+            self.fires.append(q + glm.vec3(0, 1.45, 0))
+            self.point_lights.append(("fire", q + glm.vec3(0, 2.1, 0)))
+        ch = st.point(0.5, 0.5, 14.0 / 1.5 * s)            # a chandelier hangs in the stairwell
+        self._prop("k_chandelier", ch, 0.0, 3.2, tint=(0.6, 0.55, 0.5))
+        self.add("iron", M.segment(ch + glm.vec3(0, 4.2, 0), glm.vec3(ch.x, 27.0 / 1.5 * s, ch.z), 0.07, 0.07, 5))
         self.point_lights.append(("chandelier", ch + glm.vec3(0, 0.8, 0)))
-        q = st.point(6.5, 0.0, 4.1 * 1.5)
+        q = st.point(6.5, 0.0, 4.1 * s)
         self.items.append(Item("battery", q))               # lantern oil, for those who climb
 
     # ---- where can you stand? -----------------------------------------------------------
@@ -867,7 +909,7 @@ class KeepWorld(World):
             b = self.big_at(x, z)
             if b is not None:
                 fl = b.floors(x, z)
-                out[k] = (not fl) or y < fl[0] + 0.15 or y > 26.0
+                out[k] = (not fl) or y < fl[0] + 0.15 or y > (34.0 if b is self.stair else 26.0)
                 continue
             r, c = self.cell_of(x, z)
             room = self.cells.get((r, c))

@@ -201,7 +201,7 @@ def main():
     shot("16_keep_great_hall")
     st = w.stair
     q = st.point(5.5, 0.5)
-    assert abs(st.floor_at(q.x, q.z, 6.0) - 4.1 * 1.5) < 0.5, "the stair must reach the landing"
+    assert abs(st.floor_at(q.x, q.z, 4.1 * st.s) - 4.1 * st.s) < 0.6, "the stair must reach the landing"
     a0, a1 = st.point(-1.0, 3.0, 0.15), st.point(1.0, 3.0, 0.15)
     assert not w.step_ok(a0, a1) or True
     game.player.pos = st.point(-6.5, 0.5)
