@@ -425,8 +425,16 @@ class KeepWorld(World):
         self._prop("k_cells", glm.vec3(dc.x, -0.56 * k, dc.z), math.pi / 2, k, tint=(0.75, 0.72, 0.7))
         X = lambda by: dc.x - by * k                       # model (Blender) -> the game
         Z = lambda bx: dc.z - bx * k
-        self.boxes.append((X(5.41), X(-5.41), Z(0.86), Z(-3.6)))        # the cells, their bars and back wall
+        self.boxes.append((X(5.41), X(-5.41), Z(0.86), Z(-3.6) + 1.2))  # the cells, their bars, back wall (and the slot behind)
         self.boxes.append((X(5.41), X(-5.41), Z(3.62), Z(3.08)))        # the corridor's outer wall
+        # the camera must not slip through the jail's walls or up through its low ceiling
+        # (Miro's recording, 9 Dec: the view kept diving into the bricks)
+        xs, zs = sorted((X(5.41), X(-5.41))), sorted((Z(3.62), Z(-3.6)))
+        self.cam_boxes = [(xs[0], xs[1], *sorted((Z(0.86), Z(-3.6))), 9.0),
+                          (xs[0], xs[1], *sorted((Z(3.62), Z(3.08))), 9.0),
+                          (xs[0], xs[1], zs[0], zs[1], 1e9)]                   # (and the ceiling, below)
+        self.jail_roof = 3.7
+        self.point_lights.append(("candle", glm.vec3(dc.x, 2.6, Z(2.0))))  # a light in the corridor
         for hx, hy, turn, ox in ((3.21, -4.45, 0.0, 1.04), (1.04, 4.57, math.pi, 3.21)):
             self._prop("k_cells_door", glm.vec3(X(hy), 0, Z(hx)), 0.0, k, tint=(0.75, 0.72, 0.7))
             leaf = (self.props[-1], glm.vec3(X(hy), 0.0, Z(hx)), math.pi / 2 + turn, 1.0, k)
@@ -845,7 +853,17 @@ class KeepWorld(World):
         balustrades); in the kit the walls lean in as they rise into the vault."""
         pts = np.asarray(pts, float)
         out = np.zeros(len(pts), bool)
+        jail = getattr(self, "cam_boxes", [])
         for k, (x, y, z) in enumerate(pts):
+            hit = False
+            for i, (x0, x1, z0, z1, _) in enumerate(jail):
+                if x0 - 0.15 < x < x1 + 0.15 and z0 - 0.15 < z < z1 + 0.15:
+                    hit = i < len(jail) - 1 or y > self.jail_roof
+                    if hit:
+                        break
+            if hit:
+                out[k] = True
+                continue
             b = self.big_at(x, z)
             if b is not None:
                 fl = b.floors(x, z)
