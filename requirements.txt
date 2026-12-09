@@ -4,3 +4,7 @@ PyGLM
 numpy
 pillow
 pygame
+# optional: the greater spirit you can talk to (spirit.py) - the game runs without these
+anthropic<1
+faster-whisper
+sounddevice

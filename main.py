@@ -128,6 +128,18 @@ class Game:
             except Exception as e:          # no sound device or pygame missing
                 print("Sound is off:", e)
         self.whisper_timer = 6.0
+        # the GREATER SPIRIT you can talk to (spirit.py: Claude + Whisper + a macOS voice);
+        # made once, so the conversation carries on from chapter to chapter
+        self.spirit = None
+        if not selftest:
+            try:
+                from spirit import Spirit
+                self.spirit = Spirit(self)
+            except Exception as e:
+                print("The spirit cannot speak:", e)
+        self.typing = ""                # what you are writing to the spirit (state "talk")
+        self.t_down = None              # when T was pressed (tap = riddle again, hold = speak)
+        self.spirit_said = []           # the spirit's sentences waiting to be shown
         self.player_parts = []
         self.render_scale = 0.75        # 3D scene resolution compared to the window ([ and ] change it)
         self.show_info = False
@@ -162,6 +174,7 @@ class Game:
         self.load_level(0)
         if not selftest:
             glfw.set_key_callback(window, self.on_key)
+            glfw.set_char_callback(window, self.on_char)
             glfw.set_window_focus_callback(window, self.on_focus)
             glfw.set_cursor_pos_callback(window, self.on_cursor)
             glfw.set_scroll_callback(window, self.on_scroll)
@@ -444,14 +457,82 @@ class Game:
         glfw's own key state - so one missed reading can never drop a key."""
         return k in self.held or glfw.get_key(self.window, k) == glfw.PRESS
 
+    # ---- talking to the spirit -------------------------------------------------
+    def can_talk(self):
+        return self.spirit is not None and self.state == "play" and self.ride is None
+
+    def on_char(self, win, cp):
+        if self.state == "talk" and len(self.typing) < 200 and cp >= 32:
+            self.typing += chr(cp)
+
+    def spirit_state(self):
+        """What the game knows, told to the spirit each time you speak (so its riddles are TRUE)."""
+        cfg, p = self.cfg, self.player
+        out = ["Chapter: %s - %s." % (cfg["name"], cfg.get("subtitle", "")),
+               "The wraith's task here: %s" % cfg["objective"],
+               "Lantern oil: %d%%." % int(p.battery)]
+        mere_, keep_ = getattr(self, "mere", None), getattr(self, "keep", None)
+        if mere_ is not None:
+            import mere as MR
+            out.append("Soul flames found here: %d of 3." % len(mere_.broken))
+            n = mere_.target()
+            if n:
+                d = glm.length(glm.vec3(mere_.pos[n].x - p.pos.x, 0, mere_.pos[n].z - p.pos.z))
+                out.append("The next soul is hidden at: %s. Your current riddle for it: \"%s\"" % (n, MR.SITES[n][3]))
+                out.append("Distance from the wraith to it: %d metres (%s)." % (d, "very near" if d < 12 else
+                           "near" if d < 35 else "far" if d < 90 else "very far"))
+            hs = self.cfg["half_size"]
+            near = min(MR.SITES, key=lambda k: (MR.SITES[k][0][0] * hs - p.pos.x) ** 2 + (MR.SITES[k][0][1] * hs - p.pos.z) ** 2)
+            out.append("The landmark nearest the wraith: %s." % near)
+        elif keep_ is not None:
+            out.append("Souls found in the keep: %d of 2 (%s)." % (len(keep_.taken), ", ".join(sorted(keep_.taken)) or "none"))
+            out.append("Your current riddle: \"%s\"" % keep_.riddle_text())
+            if keep_.finale is not None:
+                out.append("THE WRAITH HAS REACHED THE HEART (the finale). Thou hast told it the truth: it is Edric Vane.")
+        else:
+            out.append("Soul flames taken here: %d of %d. The flames flee from the wraith and move between "
+                       "the ruins; the map shows them." % (self.flames_taken, self.flames_needed))
+            if self.lit:
+                d = min(glm.length(self.flame_pos(i) - p.pos) for i in self.lit)
+                out.append("Nearest free flame: %d metres away." % d)
+            out.append("Thy voice has only just woken; it is faint here.")
+        if self.danger > 0.4:
+            out.append("A Harvester is close to the wraith right now.")
+        return "\n".join(out)
+
     def on_key(self, win, key, scancode, action, mods):
         if action == glfw.RELEASE:
             self.held.discard(key)
+            if key == glfw.KEY_T and self.t_down is not None:        # T let go: a tap, or the end of speech
+                held_for, self.t_down = self.time - self.t_down, None
+                if self.spirit is not None and self.spirit.listening:
+                    self.spirit.stop_listening(self.spirit_state())
+                elif held_for < 0.35 and self.state == "play":
+                    if getattr(self, "mere", None) is not None:
+                        self.mere.repeat_riddle()
+                    elif getattr(self, "keep", None) is not None:
+                        self.keep.repeat_riddle()
+            return
+        if self.state == "talk":                                      # writing to the spirit
+            if key in (glfw.KEY_ENTER, glfw.KEY_KP_ENTER) and action == glfw.PRESS:
+                if self.typing.strip():
+                    self.spirit.ask(self.typing, self.spirit_state())
+                self.typing, self.state = "", "play"
+            elif key == glfw.KEY_ESCAPE and action == glfw.PRESS:
+                self.typing, self.state = "", "play"
+            elif key == glfw.KEY_BACKSPACE:
+                self.typing = self.typing[:-1]
             return
         self.held.add(key)
         if action != glfw.PRESS:
             return
         s = self.state
+        if s == "play" and key in (glfw.KEY_ENTER, glfw.KEY_KP_ENTER) and self.can_talk() and not self.spirit.busy:
+            self.state, self.typing = "talk", ""
+            self.held.clear()
+            return
+        if s == "play" and key == glfw.KEY_T:
+            self.t_down = self.time
         if key in (glfw.KEY_ENTER, glfw.KEY_SPACE, glfw.KEY_KP_ENTER):
             if s in ("title", "intro", "chapter", "level_done", "ending"):
                 self.advance()
@@ -489,10 +570,6 @@ class Game:
             elif key == glfw.KEY_B:
                 self.beam_enabled = not self.beam_enabled
                 self.say("Volumetric beam " + ("ON" if self.beam_enabled else "OFF"))
-            elif key == glfw.KEY_T and getattr(self, "mere", None) is not None:
-                self.mere.repeat_riddle()
-            elif key == glfw.KEY_T and getattr(self, "keep", None) is not None:
-                self.keep.repeat_riddle()
             elif key in (glfw.KEY_1, glfw.KEY_2) and getattr(self, "keep", None) is not None:
                 self.keep.choose(1 if key == glfw.KEY_1 else 2)           # "say it again" (later: hold T to TALK to the spirit)
             elif key == glfw.KEY_E:
@@ -680,6 +757,27 @@ class Game:
     # ==================================================================
     # update
     # ==================================================================
+    def update_spirit(self, dt):
+        """Hold T to speak; the spirit's answers come back sentence by sentence (spirit.py)."""
+        sp = self.spirit
+        if sp is None:
+            return
+        if (self.t_down is not None and not sp.listening and self.time - self.t_down > 0.35
+                and self.can_talk() and sp.can_listen and not sp.busy):
+            sp.start_listening()
+        if sp.listening and not self.can_talk():                    # (paused, chapter over...)
+            sp.stop_listening(self.spirit_state())
+        while not sp.lines.empty():
+            self.spirit_said.append(sp.lines.get())
+        if self.spirit_said and self.caption is None:
+            line = self.spirit_said.pop(0)
+            secs = max(3.0, 1.2 + 0.42 * len(line.split()))
+            self.caption, self.caption_total = [line, secs], secs
+            sp.speak(line)
+        self.heard_timer = max(0.0, getattr(self, "heard_timer", 0.0) - dt)
+        if sp.heard is not None:
+            self.heard_line, self.heard_timer, sp.heard = sp.heard, 6.0, None
+
     def update(self, dt):
         self.time += dt
         self.fade += (self.fade_target - self.fade) * min(1.0, dt * 1.5)
@@ -692,6 +790,7 @@ class Game:
             self.caption[1] -= dt
             if self.caption[1] <= 0:
                 self.caption = None
+        self.update_spirit(dt)
 
         for d in self.dragons:
             d.update(dt)
@@ -1212,7 +1311,7 @@ class Game:
         s = self.surge if playing else 0.0
         p = self.player
         # the wind: low and ominous underneath; now and then a swoosh of air passes by
-        a.set_loop("wind", (0.16 + 0.22 * s) if self.state in ("play", "title", "paused") else 0.1, dt)
+        a.set_loop("wind", (0.16 + 0.22 * s) if self.state in ("play", "title", "paused", "talk") else 0.1, dt)
         in_water = self.world.in_water(p.pos.x, p.pos.z) if playing else False
         run_now = p.running > 0.5
         if playing and run_now and not in_water and not getattr(self, "_was_running", False):
@@ -1542,7 +1641,7 @@ class Game:
 
         # 3) minimap and HUD on top, at full resolution, not graded
         minimap = None
-        if self.state in ("play", "note", "paused") and self.ride is None:
+        if self.state in ("play", "note", "paused", "talk") and self.ride is None:
             minimap = self.render_minimap(fbw, fbh, scale)
         self.render_hud(fbw, fbh, scale, minimap)
 
@@ -1559,7 +1658,7 @@ class Game:
             h.text(f"{self.fps:.0f} FPS   python {self.cpu_ms:.1f} ms   3D at {iw}x{ih} "
                    f"(scale {self.render_scale:.2f}, [ and ] to change)", 12 * sc, H / 2, 14, (1, 1, 0.6, 0.95))
 
-        if s in ("play", "note", "paused"):
+        if s in ("play", "note", "paused", "talk"):
             p = self.player
             # danger: darkness creeping in from the screen edges
             if getattr(self, "danger", 0) > 0:
@@ -1645,6 +1744,32 @@ class Game:
             if self.level_time < 6 and s == "play":
                 a = min(1.0, 6 - self.level_time)
                 h.text(cfg["objective"], W / 2, H * 0.16, 18, (0.95, 0.9, 0.8, a), anchor="center", kind="note")
+            # ---- talking to the greater spirit (spirit.py) ----
+            sp = self.spirit
+            if sp is not None and self.ride is None:
+                if 6 < self.level_time < 14 and s == "play" and self.level_index != 1:
+                    a = min(1.0, self.level_time - 6, 14 - self.level_time)
+                    h.text("Hold  T  to speak to the spirit      ENTER  to write to it", W / 2, H * 0.16, 16,
+                           (0.8, 0.88, 1.0, 0.85 * a), anchor="center", kind="note")
+                if sp.listening:
+                    lv = min(1.0, sp.level)
+                    h.text("The spirit listens...", W / 2, H * 0.24, 22, (0.8, 0.9, 1.0, 0.95), anchor="center", kind="note")
+                    h.rect(W / 2 - 90 * sc, H * 0.24 - 16 * sc, 180 * sc, 4 * sc, (1, 1, 1, 0.15))
+                    h.rect(W / 2 - 90 * sc, H * 0.24 - 16 * sc, 180 * sc * lv, 4 * sc, (0.8, 0.9, 1.0, 0.7))
+                elif sp.busy and self.caption is None and not self.spirit_said:
+                    dots = "." * (1 + int(self.time * 2.5) % 3)
+                    h.text("The roots stir" + dots, W / 2, H * 0.24, 20, (0.75, 0.85, 1.0, 0.8), anchor="center", kind="note")
+                if getattr(self, "heard_timer", 0) > 0:
+                    a = min(1.0, self.heard_timer)
+                    h.text("\u201c" + self.heard_line + "\u201d", W / 2, H * 0.29, 16, (0.95, 0.9, 0.8, 0.7 * a),
+                           anchor="center", kind="note", wrap=80, align="center")
+            if s == "talk":
+                h.rect(W * 0.18, H * 0.22, W * 0.64, 70 * sc, (0, 0, 0, 0.6))
+                h.frame(W * 0.18, H * 0.22, W * 0.64, 70 * sc, (0.7, 0.8, 1.0, 0.5), max(1, int(1 * sc)))
+                cursor = "|" if int(self.time * 2) % 2 == 0 else " "
+                h.text("Speak unto the spirit:", W * 0.2, H * 0.22 + 46 * sc, 14, (0.7, 0.8, 1.0, 0.8), kind="note")
+                h.text(self.typing + cursor, W * 0.2, H * 0.22 + 14 * sc, 20, (0.95, 0.95, 0.92, 1), kind="note")
+                h.text("ENTER  send      ESC  cancel", W / 2, H * 0.22 - 22 * sc, 13, (0.8, 0.8, 0.8, 0.7), anchor="center")
 
         if s == "note":
             pw, ph_ = min(W * 0.62, 760 * sc), min(H * 0.7, 560 * sc)
