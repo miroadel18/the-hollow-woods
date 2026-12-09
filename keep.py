@@ -483,13 +483,27 @@ class KeepWorld(World):
                 self._prop("k_brazier", q, 0.0, 1.3, block=0.9)
                 self.fires.append(q + glm.vec3(0, 1.45, 0))
                 self.point_lights.append(("fire", q + glm.vec3(0, 2.0, 0)))
-        # THE HEART-TREE (Miro, 9 Dec: the roots everywhere did not look real): one great dead
-        # tree, grown like the bare trees of the forest (Chapter I), breaks up through the floor
-        # behind the altar and spreads its branches under the vault.  Chained to the altar.
-        self.stump = hc + glm.vec3(0, 0, 6.0)
-        self.roots = self._build_heart_tree(self.stump)
-        self.circles.append((self.stump.x, self.stump.z, 2.0))
-        self.spirit = hc + glm.vec3(0, 3.6, 0)
+        # THE SPIRIT'S PRISON (Miro, 9 Dec: neither the roots nor the tree nor the glowing orb):
+        # behind the altar a round stone well opens on the dark under the keep, and around it
+        # an iron CAGE rises from its rim to the vault.  Inside, the spirit itself - no body,
+        # only a slow column of pale mist turning up out of the deep (KeepGame) - and four
+        # chains from the altar's corners hold the cage down.
+        self.stump = q0 = hc + glm.vec3(0, 0, 6.0)
+        self.cage_r = R = 2.3
+        self.roots = None
+        self.add("stone", M.transform(M.cylinder(R + 0.45, R + 0.55, 0.75, 32, uv_repeat=(6, 1)), T(q0.x, 0.0, q0.z)))
+        self.add("iron", M.transform(M.cylinder(R - 0.05, R - 0.05, 0.05, 32), T(q0.x, 0.6, q0.z)))   # (the black water)
+        n_bars, top_y = 30, WALL_H + 0.2
+        ring = [q0 + glm.vec3(R * math.cos(2 * math.pi * i / n_bars), 0, R * math.sin(2 * math.pi * i / n_bars))
+                for i in range(n_bars)]
+        for b in ring:
+            self.add("iron", M.segment(glm.vec3(b.x, 0.7, b.z), glm.vec3(b.x, top_y, b.z), 0.045, 0.045, 6))
+        for y in (0.85, 3.4, 6.1, 8.8):
+            for i in range(n_bars):
+                a, b = ring[i], ring[(i + 1) % n_bars]
+                self.add("iron", M.segment(glm.vec3(a.x, y, a.z), glm.vec3(b.x, y, b.z), 0.07, 0.07, 6))
+        self.circles.append((q0.x, q0.z, R + 0.6))
+        self.spirit = q0 + glm.vec3(0, 3.0, 0)
         self.point_lights.insert(0, ("spirit", self.spirit))          # the spirit's own pale light
         sp = self.sponza
         for q in (sp.point(-4.0, 4.8), sp.point(6.0, -4.8), C(8, 10), C(6, 5), C(6, 2)):
@@ -721,16 +735,18 @@ class KeepWorld(World):
             for dz in (-2.4, 2.4):
                 self._wall_torch_at(glm.vec3(wx, 2.6, self.side_z + dz), (sx, 0))
         # and down the length of the nave, on both walls (Miro: "torches on the walls")
+        # The side walls have a door or a window every 4 m of the model (centred on x = -11.75
+        # + 4k): the torches hang on the bare piers BETWEEN them (Miro: "torches on walls only,
+        # never on a door or a window")
         self.nave_torch_z = []
-        for k in range(7):
-            z_ = z_a + 6.0 + k * (al - 3.0 - z_a - 6.0) / 6
-            if abs(z_ - self.side_z) < 5.0:
-                continue
+        for bx in (-5.75, -1.75, 2.25, 6.25):
+            z_ = sp.point(bx, 0.0).z
             self.nave_torch_z.append(z_)
             for wx, sx in ((wx_e - 0.05, 1), (wx_w + 0.05, -1)):
                 self._wall_torch_at(glm.vec3(wx, 2.6 + fy, z_), (sx, 0))
-        for sx in (-1, 1):                                                  # either side of the throne
-            self._wall_torch_at(glm.vec3(ax + sx * 3.2, 2.9 + fy, top - 4.0), (sx, 0))
+        for sx in (-1, 1):                     # the alcove walls: two each, clear of the window
+            for dz in (1.3, 6.0):
+                self._wall_torch_at(glm.vec3(ax + sx * 3.2, 2.9 + fy, top - dz), (sx, 0))
 
     # ---- THE GRAND STAIR: Margam Castle's staircase, 1.5 times ----------------------------
     def _build_stair_hall(self):
@@ -771,10 +787,10 @@ class KeepWorld(World):
                                               T((x0_ + x1_) / 2, (y0_ + y1_) / 2, (z0_ + z1_) / 2)))
             if y0_ == 0.0:
                 self.boxes.append((x0_, x1_, z0_, z1_))
-        # torches on the walls (Miro: no fire pits on the floor here): one on the south wall,
-        # two on the north, three along the end wall
-        self._wall_torch_at(glm.vec3(xm, 2.6, zs), (0, -1))
+        # torches on the walls (Miro: no fire pits on the floor here): two on each side wall,
+        # three along the end wall
         for x_ in (xm - 3.2, xm + 3.2):
+            self._wall_torch_at(glm.vec3(x_, 2.6, zs), (0, -1))
             self._wall_torch_at(glm.vec3(x_, 2.6, zn), (0, 1))
         for z_ in (c.z - 11.0, c.z - 4.0, c.z + 3.0):
             self._wall_torch_at(glm.vec3(x1, 2.6, z_), (1, 0))
@@ -1152,10 +1168,28 @@ class KeepGame:
                 self.take(n, f)
         if w.gate_unlocked:
             w.gate_open = min(1.0, w.gate_open + dt * 0.4)
-        # the spirit: motes of pale light drift up from the roots
-        if glm.length(w.heart_centre - p) < 30 and g.rng.random() < dt * 25:
-            q = w.heart_centre + glm.vec3(g.rng.uniform(-6, 6), g.rng.uniform(0.2, 3.5), g.rng.uniform(-6, 6))
-            g.particles.emit(q, 1, (0.2, 0.2, 0.2), (0, 0.35, 0), (0.15, 0.2, 0.15), (0.75, 0.95, 0.7, 0.6), 2.5, 0.05)
+        # THE SPIRIT in its cage: a column of pale mist turning slowly up out of the well -
+        # three strands wind round each other (each puff leaves along the turn, so they spiral),
+        # with a soft haze in the middle and motes that rise to the vault.  At the finale it
+        # stirs: faster, brighter, thicker.
+        if glm.length(w.heart_centre - p) < 34:
+            stir = 1.0 if self.finale is None else 1.0 + 1.5 * min(1.0, self.finale / 6.0)
+            q0, R = w.stump, w.cage_r
+            for _ in range(int(dt * 70 * stir) + (g.rng.random() < (dt * 70 * stir) % 1)):
+                k = g.rng.integers(3)
+                y = g.rng.uniform(0.7, 2.0)
+                a = g.time * 0.9 * stir + k * 2.094 + y * 0.9
+                r = R * g.rng.uniform(0.25, 0.6)
+                pos = q0 + glm.vec3(r * math.cos(a), y, r * math.sin(a))
+                tan = glm.vec3(-math.sin(a), 0, math.cos(a)) * (0.45 * stir)
+                g.particles.emit(pos, 1, (0.05, 0.05, 0.05), (tan.x, 1.6 * stir, tan.z), (0.12, 0.2, 0.12),
+                                 (0.72, 0.8, 0.66, 0.15), 3.6, 0.7, additive=False)
+            if g.rng.random() < dt * 14 * stir:                             # the haze at its heart
+                g.particles.emit(q0 + glm.vec3(0, 1.2, 0), 1, (0.5, 0.3, 0.5), (0, 1.1, 0), (0.12, 0.3, 0.12),
+                                 (0.85, 0.9, 0.78, 0.07), 4.5, 1.3, additive=False)
+            if g.rng.random() < dt * 30 * stir:                             # and motes of light
+                g.particles.emit(q0 + glm.vec3(0, 1.0, 0), 1, (R * 0.6, 0.3, R * 0.6), (0, 1.3, 0), (0.25, 0.4, 0.25),
+                                 (0.9, 1.0, 0.8, 0.8), 5.0, 0.06)
         # the FINALE starts when you reach the altar
         if self.finale is None and w.gate_unlocked and glm.length(w.heart_centre - p) < 9.5:
             self.finale = 0.0
@@ -1240,25 +1274,11 @@ class KeepGame:
             fl = 1.0 + 0.12 * math.sin(t * 17 + len(n))
             g.draw(g.meshes["sphere"], glm.scale(T(f.x, f.y, f.z), glm.vec3(0.22, 0.46 * fl, 0.22)), "white",
                    (0, 0, 0), (1.1, 1.6, 2.4))
-        # the heart-tree: dark wood with a slow, pale breath of light inside
-        pulse = 0.55 + 0.45 * math.sin(t * 1.3) ** 2
-        if self.finale is not None:
-            pulse += 0.6 * min(1.0, self.finale / 6.0)
-        g.draw(w.roots, glm.mat4(1.0), "dead_bark", (0.2, 0.16, 0.12), (0.035 * pulse, 0.027 * pulse, 0.018 * pulse),
-               spec=0.12, shininess=10)
-        # the spirit's CORE: a slow-breathing pale light above the altar (it has no body)
-        breath = 0.7 + 0.3 * math.sin(t * 1.1)
-        if self.finale is not None:
-            breath *= 1.0 + 0.8 * min(1.0, self.finale / 6.0)
-        c = w.spirit
-        for k, (sz, a) in enumerate(((0.55, 1.0), (0.32, 1.6))):
-            g.draw(g.meshes["sphere"], glm.scale(T(c.x, c.y + 0.1 * math.sin(t * 0.8), c.z), glm.vec3(sz * breath)),
-                   "white", (0, 0, 0), (0.9 * a * breath, 1.2 * a * breath, 0.95 * a * breath))
-        # chains: from the altar's corners to the heart-tree, holding it down
+        # chains: from the altar's corners to the spirit's cage, holding it down
         for sx in (-1, 1):
             for sz in (-1, 1):
                 base = w.heart_centre + glm.vec3(sx * 1.7, 1.1, sz * 0.9)
-                top = w.stump + glm.vec3(sx * 0.62, 2.3 + 0.8 * (sz > 0), -0.95)     # (on the trunk)
+                top = w.stump + glm.vec3(sx * w.cage_r * 0.7, 3.4 if sz > 0 else 6.1, -w.cage_r * 0.72)
                 self._rod(base, top, 0.06)
         # the banners (cloth)
         for _, cl in self.banners:
