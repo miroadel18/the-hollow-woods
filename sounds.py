@@ -197,7 +197,8 @@ class Audio:
         pygame.mixer.pre_init(RATE, -16, 2, 1024)
         pygame.mixer.init()
         pygame.mixer.set_num_channels(24)
-        pygame.mixer.set_reserved(len(LOOPS))
+        pygame.mixer.set_reserved(len(LOOPS) + 1)       # + the spirit's VOICE, which nothing may steal
+        self.voice = pygame.mixer.Channel(len(LOOPS))
         bank = make_bank()
         # REAL RECORDINGS replace synthesised sounds when they are there
         # (resources/sounds, made by tools/prepare_sounds.py from CC0 recordings)

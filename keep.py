@@ -1132,7 +1132,7 @@ class KeepGame:
             _, text, dur = self.queue.pop(0)
             g.caption = [text, dur]
             g.caption_total = dur
-            g.sound("whisper", 0.35)
+            pass                                   # (the spirit SPEAKS now: spirit.py)
 
     # ---- per frame ------------------------------------------------------------------
     def update(self, dt):

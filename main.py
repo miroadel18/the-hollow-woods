@@ -773,7 +773,18 @@ class Game:
             line = self.spirit_said.pop(0)
             secs = max(3.0, 1.2 + 0.42 * len(line.split()))
             self.caption, self.caption_total = [line, secs], secs
-            sp.speak(line)
+        # EVERY line the spirit says is spoken aloud - its answers, the riddles, the ride, the
+        # finale - and its subtitle stays up until the voice has finished (Miro, 10 Dec)
+        c = self.caption
+        if c is not None and c is not getattr(self, "_voiced_caption", None):
+            self._voiced_caption, self._stretched = c, False
+            sp.speak(c[0])
+        if c is not None and not getattr(self, "_stretched", True) and c[0] in sp.voiced:
+            self._stretched = True
+            shown = getattr(self, "caption_total", c[1]) - c[1]
+            if sp.voiced[c[0]] + 0.6 - shown > c[1]:
+                c[1] = sp.voiced[c[0]] + 0.6 - shown
+                self.caption_total = shown + c[1]
         self.heard_timer = max(0.0, getattr(self, "heard_timer", 0.0) - dt)
         if sp.heard is not None:
             self.heard_line, self.heard_timer, sp.heard = sp.heard, 6.0, None

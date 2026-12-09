@@ -86,6 +86,7 @@ class Spirit:
         self._whisper = None
         self._client = None
         self._voice_q = queue.Queue()
+        self.voiced = {}                     # line -> seconds of speech (once rendered)
         self.speaking_until = 0.0
         threading.Thread(target=self._voice_worker, daemon=True).start()
         threading.Thread(target=self._warm_up, daemon=True).start()
@@ -237,51 +238,106 @@ class Spirit:
 
     # ------------------------------------------------------------------ voice
     def speak(self, text):
+        """Say a line NOW: whatever the spirit was saying stops (each subtitle has its voice)."""
+        while not self._voice_q.empty():
+            try: self._voice_q.get_nowait()
+            except queue.Empty: break
         self._voice_q.put(text)
 
     def _voice_worker(self):
-        """macOS 'say' -> a WAV file -> deeper, slower, with an echo -> the game's mixer."""
+        """macOS 'say' -> a WAV file -> a ghost (whisper-breath, deeper, a long dark echo) ->
+        the game's own VOICE channel (sounds.py), which no other sound may take."""
         while True:
             text = self._voice_q.get()
             try:
                 audio = self._render(text)
-                if audio is None:
-                    continue
                 a = self.game.audio
-                if a is None:
+                if audio is None or a is None or not self._voice_q.empty():   # (already replaced)
                     continue
-                while time.time() < self.speaking_until:        # one sentence after another
-                    time.sleep(0.05)
-                snd = a._to_sound(audio)
-                ch = a.pg.mixer.find_channel(True)
-                if ch is not None:
-                    ch.play(snd); ch.set_volume(0.95)
-                self.speaking_until = time.time() + len(audio) / 44100.0
+                a.voice.play(a._to_sound(audio))
+                a.voice.set_volume(1.0)
+                secs = len(audio) / 44100.0
+                self.voiced[text] = secs                   # main.py keeps the subtitle up this long
+                self.speaking_until = time.time() + secs
             except Exception as e:
                 self.error = "voice: %s" % type(e).__name__
 
+    @staticmethod
+    def pick_voice():
+        """The most human voice installed: a downloaded Premium / Enhanced English voice if there
+        is one (System Settings > Accessibility > Spoken Content > System voice > Manage voices),
+        else Daniel."""
+        try:
+            out = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=10).stdout
+        except Exception:
+            return VOICE, False
+        best = None
+        for line in out.splitlines():
+            m = re.match(r"(.+?)\s{2,}(en_GB|en_US|en_AU|en_IE)\b", line)
+            if not m:
+                continue
+            name, lang = m.group(1).strip(), m.group(2)
+            q = 2 if "Premium" in name else 1 if "Enhanced" in name else 0
+            if q == 0:
+                continue
+            score = q * 10 + (3 if lang == "en_GB" else 1) + (2 if any(k in name for k in (
+                "Daniel", "Oliver", "Arthur", "Malcolm", "Jamie", "Evan", "Nathan", "Tom", "Aaron")) else 0)
+            if best is None or score > best[0]:
+                best = (score, name)
+        return (best[1], True) if best else (VOICE, False)
+
+    def _say(self, voice, rate, text, path):
+        subprocess.run(["say", "-v", voice, "-r", str(rate), "-o", path, "--file-format=WAVE",
+                        "--data-format=LEI16@22050", text], check=True, timeout=25, capture_output=True)
+        with wave.open(path) as f:
+            return f.getframerate(), np.frombuffer(f.readframes(f.getnframes()), np.int16).astype(np.float32) / 32768
+
     def _render(self, text):
         clean = re.sub(r"[*_\"]", "", text)
+        if not hasattr(self, "voice_name"):
+            self.voice_name, self.voice_good = self.pick_voice()
         fd, path = tempfile.mkstemp(suffix=".wav"); os.close(fd)
         try:
-            subprocess.run(["say", "-v", VOICE, "-r", str(VOICE_RATE), "-o", path,
-                            "--file-format=WAVE", "--data-format=LEI16@22050", clean],
-                           check=True, timeout=20, capture_output=True)
-            with wave.open(path) as f:
-                rate = f.getframerate()
-                x = np.frombuffer(f.readframes(f.getnframes()), np.int16).astype(np.float32) / 32768
+            rate, x = self._say(self.voice_name, 150 if self.voice_good else 140, clean, path)
         except Exception as e:
             self.error = "voice: %s" % type(e).__name__
             return None
         finally:
             try: os.remove(path)
             except OSError: pass
-        # to 44.1 kHz, PITCHED DOWN (played slower: deeper and more drawn out)
-        n_out = int(len(x) * (44100.0 / rate) / PITCH)
-        y = np.interp(np.linspace(0, len(x) - 1, n_out), np.arange(len(x)), x).astype(np.float32)
-        # a soft, low whisper-double under the voice and a few echoes: far away, in the head
-        out = np.concatenate([y, np.zeros(int(1.2 * 44100), np.float32)])
-        for delay, g in ((0.045, 0.35), (0.11, 0.25), (0.23, 0.18), (0.41, 0.11), (0.7, 0.06)):
-            d = int(delay * 44100)
-            out[d:d + len(y)] += y * g
-        return out / (np.abs(out).max() + 1e-6) * 0.85
+        return ghost(x, rate, pitch=0.93 if self.voice_good else 0.9)
+
+
+_IR = None
+
+
+def ghost(x, rate, pitch=0.92):
+    """Make a plain voice sound like a SPIRIT: a little deeper, a breath of whisper that
+    follows every word, and a long dark echo, as if it spoke from the stone all around."""
+    global _IR
+    R = 44100
+    n_out = int(len(x) * (R / rate) / pitch)               # to 44.1 kHz and a touch deeper
+    y = np.interp(np.linspace(0, len(x) - 1, n_out), np.arange(len(x)), x).astype(np.float32)
+    # the WHISPER: airy noise shaped by the voice's own loudness (a breath that speaks with it)
+    env = np.convolve(np.abs(y), np.ones(400) / 400, mode="same")
+    rng = np.random.default_rng(7)
+    air = rng.standard_normal(len(y)).astype(np.float32)
+    air = air - np.convolve(air, np.ones(6) / 6, mode="same")          # keep the hiss, drop the rumble
+    breath = air * env * 2.2
+    # soften the robot edge: a gentle low-pass on the voice itself
+    y = np.convolve(y, np.array([0.25, 0.5, 0.25], np.float32), mode="same")
+    dry = y + breath * 0.55
+    # the ECHO: a 2.2 s dark tail (decaying noise as an impulse response, by FFT)
+    if _IR is None:
+        t = np.arange(int(2.2 * R)) / R
+        ir = rng.standard_normal(len(t)).astype(np.float32) * np.exp(-t * 2.6)
+        ir = np.convolve(ir, np.ones(12) / 12, mode="same")             # darker: no bright fizz
+        ir[: int(0.02 * R)] = 0
+        _IR = ir / np.sqrt((ir ** 2).sum())
+    n = len(dry) + len(_IR)
+    size = 1 << (n - 1).bit_length()
+    wet = np.fft.irfft(np.fft.rfft(dry, size) * np.fft.rfft(_IR, size), size)[:n].astype(np.float32)
+    out = np.zeros(n, np.float32)
+    out[:len(dry)] += dry
+    out += wet * (0.5 * np.abs(dry).max() / (np.abs(wet).max() + 1e-6))
+    return out / (np.abs(out).max() + 1e-6) * 0.9
