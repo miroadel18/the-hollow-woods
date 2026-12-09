@@ -709,6 +709,11 @@ class Ride:
         g.camera.pitch = -0.12 + self.look[1]
         p.update(dt, 0, 0, False, yaw, g.camera.pitch, self.world)      # the wraith faces the way you ride
         p.pos = glm.vec3(glm.scale(m, glm.vec3(self.cart_k)) * glm.vec4(0.0, 0.32, 0.0, 1))
+        # the wraith leans and tips WITH the cart, so it never pokes out through the sides in the
+        # hard curves (Miro, 9 Dec)
+        f_ = tr.fwd(self.s)
+        p.yaw = tr.yaw(self.s)
+        p.tilt = (-math.asin(max(-1.0, min(1.0, f_.y))) + self.pitch_k, self.lean)
         self.world.deck_y = p.pos.y
         # camera SHOTS: the view turns by itself to show what matters (you can still look)
         for s0, s1, look_at, weight, mode in ():                         # (no automatic turns any more)

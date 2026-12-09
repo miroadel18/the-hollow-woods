@@ -200,10 +200,11 @@ class Wraith(Character):
         self.lantern_pos = glm.vec3(pos)
         self.world = None
         self.air = (0.0, 0.0, 0.0)      # riding: the air rushing past (ride.py)
+        self.tilt = (0.0, 0.0)          # riding: (pitch, roll) of the cart, so it leans WITH the cart
 
     def parts(self):
         """Cached: built once per frame (it is asked for by the shadow pass AND the main pass)."""
-        key = (self.time, self.light_on, self.pos.x, self.pos.z, self.yaw)
+        key = (self.time, self.light_on, self.pos.x, self.pos.z, self.yaw, self.tilt)
         if getattr(self, "_parts_key", None) == key:
             return self._parts
         self._parts = self._build_parts()
@@ -214,6 +215,8 @@ class Wraith(Character):
         out = []
         t, mv, run = self.time, self.moving, self.running
         root = R(T(IDENTITY, self.pos.x, self.pos.y, self.pos.z), self.yaw, Y)
+        if self.tilt != (0.0, 0.0):                                      # standing in the leaning cart
+            root = R(R(root, self.tilt[0], X), self.tilt[1], Z)
         body = R(root, 0.06 * mv + 0.1 * run, X)                         # lean into the movement
         bob = 0.05 + math.sin(t * 1.6) * 0.05                            # it HOVERS: a slow rise and fall
         k = self.SCALE
