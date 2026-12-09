@@ -271,6 +271,8 @@ class Spirit:
             out = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=10).stdout
         except Exception:
             return VOICE, False
+        if "Jamie (Premium)" in out:                   # Miro's choice (10 Dec)
+            return "Jamie (Premium)", True
         best = None
         for line in out.splitlines():
             m = re.match(r"(.+?)\s{2,}(en_GB|en_US|en_AU|en_IE)\b", line)
