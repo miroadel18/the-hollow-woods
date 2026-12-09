@@ -185,8 +185,8 @@ class RideWorld(World):
         self._build_set_pieces()
         self._clear_the_line()
         self._build_backdrop()
-        # the gorge is ringed by mountains: you ride round the castle's mountain, towards it
-        self.far_mountains(glm.vec3(25, 0, 20), 430.0, [k * 0.9 for k in range(7)], self.rng, sink=40.0)
+        # (no ring of far mountains any more - Miro, 9 Dec: floating islands in the fog instead)
+        self._build_islands()
         self._finish()
 
     # ---- what the game asks a world for -------------------------------------
@@ -406,6 +406,32 @@ class RideWorld(World):
                 p.matrix = glm.translate(glm.mat4(1.0), shift) * p.matrix
                 p.centre += shift
 
+    def _build_islands(self):
+        """FLOATING ISLANDS drifting in the fog around the line (Sketchfab: 'Floating Island'
+        by zhuxiaolin - earth with roots hanging under it - and by LetsPrintio - a rock peak;
+        reduced in Blender to assets/k_island_*): all sizes, near and far, high and low."""
+        tr, rng = self.track, self.rng
+        pts = np.array([[tr.pos(s).x, tr.pos(s).z] for s in np.arange(0, tr.length, 2.0)])
+        self.islands = []
+        n = 16
+        for k in range(n):
+            s_at = tr.length * (k + rng.uniform(0.2, 0.8)) / n
+            m = self.frame(s_at)
+            side = 1 if (k % 2 == 0) == (rng.random() < 0.8) else -1
+            name = "k_island_roots" if k % 3 != 1 else "k_island_peak"
+            h = float(rng.uniform(12, 24)) if name == "k_island_roots" else float(rng.uniform(24, 40))
+            dist = float(rng.uniform(85, 210))
+            # (seen from a little above or level: their tops show, not a dark belly overhead)
+            q = glm.vec3(m * glm.vec4(side * dist, float(rng.uniform(-30, 2)) - h * 0.5, float(rng.uniform(-25, 25)), 1))
+            model = models.get(name, self.tex["white"])
+            r = max(model.size.x, model.size.z) * 0.5 * h / max(model.size.y, 1e-6)
+            if np.min(np.hypot(pts[:, 0] - q.x, pts[:, 1] - q.z)) < r + 14.0:
+                continue                                                  # (never over the line)
+            self.prop(name, q, float(rng.uniform(0, 6.28)), 1.0, height=h, tint=(0.62, 0.6, 0.6),
+                      fog_scale=0.45)
+            self.props[-1].cast_shadow = False
+            self.islands.append(self.props[-1])
+
     def _build_set_pieces(self):
         """Gothic towers on the rock spurs and the far castle in the fog (story)."""
         tr, rng = self.track, self.rng
@@ -418,8 +444,9 @@ class RideWorld(World):
             r = max(spire.size.x, spire.size.z) * 0.5 * rock.size.y / spire.size.y
             dist = max(dist, r + 8.0)                                            # the rock stays off the line
             q = glm.vec3(m * glm.vec4(side * self.outward(s_at) * dist, -14.0, 0, 1))
-            self.prop("cliff_game", glm.vec3(q.x, q.y - 30.0, q.z), float(rng.uniform(0, 6.28)), 1.0,
-                      tint=(0.55, 0.55, 0.58), fog_scale=0.6)                              # the rock it stands on
+            # it stands on a FLOATING ISLAND (Sketchfab 'Floating Island Exp4', annaeregina69)
+            self.prop("k_island_disc", glm.vec3(q.x, q.y + 12.4 - h * 0.9, q.z), float(rng.uniform(0, 6.28)), 1.0,
+                      height=h * 0.9, tint=(0.55, 0.55, 0.58), fog_scale=0.6)
             self.prop("gothic_tower_game", glm.vec3(q.x, q.y + 12.0, q.z), float(rng.uniform(0, 6.28)), 1.0,
                       height=h, tint=(0.45, 0.45, 0.5), fog_scale=0.6)
         # the far castle: on a crag in the fog beside the first bridge
@@ -564,8 +591,9 @@ class Ride:
         self.cart_k = 1.25                                                 # bigger, to fit the tall wraith
         self.cart_scale = 2.55 * self.cart_k / cart.size.z                # 3.2 m long
         self.cart_model = cart
-        game.camera.yaw = tr.yaw(self.s) + math.pi                       # the first shot: from the front
-        game.camera.pitch = -0.1
+        game.camera.yaw = tr.yaw(self.s)                                 # always from BEHIND (Miro, 9 Dec)
+        game.camera.pitch = -0.12
+        self.look = [0.0, 0.0]                                            # how far you have looked away
         game.camera.distance = game.camera.current = 5.2
         game.fog_mult = 1.0
         game.frost = 0.0
@@ -664,18 +692,31 @@ class Ride:
         m = self.trailer_matrix()
         p = g.player
         yaw = tr.yaw(self.s)
-        g.camera.yaw += yaw - self.prev_yaw                              # the view turns with the cart
         self.prev_yaw = yaw
         vel = tr.fwd(self.s) * self.speed
         p.air = (-vel.x * 0.9, 0.0, -vel.z * 0.9)                        # the cape streams back in the wind
+        # THE CAMERA stays BEHIND the wraith, looking down the line (Miro, 9 Dec: "always
+        # from behind - it goes around a lot and that is confusing").  You may look round
+        # with the mouse, but the view eases back behind you by itself.
         if not g.selftest:
+            y0, p0 = g.camera.yaw, g.camera.pitch
             g.camera.mouse(g.mouse_dx, g.mouse_dy)
+            self.look[0] += g.camera.yaw - y0
+            self.look[1] += g.camera.pitch - p0
         g.mouse_dx = g.mouse_dy = 0.0
+        back = math.exp(-dt * 1.2)
+        self.look = [max(-2.0, min(2.0, self.look[0])) * back, max(-0.5, min(0.5, self.look[1])) * back]
+        if not hasattr(self, "cam_yaw"):
+            self.cam_yaw = yaw
+        d = (yaw - self.cam_yaw + math.pi) % (2 * math.pi) - math.pi
+        self.cam_yaw += d * min(1.0, dt * 3.0)                            # (smooth through the sharp turns)
+        g.camera.yaw = self.cam_yaw + self.look[0]
+        g.camera.pitch = -0.12 + self.look[1]
         p.update(dt, 0, 0, False, yaw, g.camera.pitch, self.world)      # the wraith faces the way you ride
         p.pos = glm.vec3(glm.scale(m, glm.vec3(self.cart_k)) * glm.vec4(0.0, 0.32, 0.0, 1))
         self.world.deck_y = p.pos.y
         # camera SHOTS: the view turns by itself to show what matters (you can still look)
-        for s0, s1, look_at, weight, mode in self.shots:
+        for s0, s1, look_at, weight, mode in ():                         # (no automatic turns any more)
             if s0 <= self.s <= s1:
                 fade_in = smooth((self.s - s0) / 6.0) * smooth((s1 - self.s) / 6.0)
                 tgt = look_at()
@@ -698,10 +739,14 @@ class Ride:
         mk = glm.scale(m, glm.vec3(self.cart_k))
         self.torches = [glm.vec3(mk * glm.vec4(sx * 0.68, 1.92, 0.15, 1)) for sx in (-1, 1)]
         self.torch = (self.torches[0] + self.torches[1]) * 0.5
-        for tip in self.torches:                         # warm sparks rising, like the soul flames' (but amber)
-            if rng.random() < dt * 30 * self.torch_power:
-                g.particles.emit(tip + glm.vec3(0, 0.1, 0), 1, (0.06, 0.04, 0.06), vel * 0.4 + glm.vec3(0, 0.9, 0),
-                                 (0.15, 0.3, 0.15), (1.0, 0.62, 0.22, 0.9), 0.7, 0.16)
+        for tip in self.torches:     # the SAME fire as Chapter III's wall torches (Miro, 9 Dec), riding with the cart
+            n = int(dt * 50 * self.torch_power + rng.random())
+            if n:
+                g.particles.emit(tip, n, (0.07, 0.02, 0.07), vel * 0.85 + glm.vec3(0, 1.1, 0), (0.15, 0.3, 0.15),
+                                 (1.0, 0.38 + 0.18 * rng.random(), 0.08, 0.8), 0.4, 0.15)
+            if rng.random() < dt * 3:
+                g.particles.emit(tip + glm.vec3(0, 0.2, 0), 1, (0.1, 0.05, 0.1), vel * 0.7 + glm.vec3(0, 1.8, 0),
+                                 (0.4, 0.6, 0.4), (1.0, 0.6, 0.2, 1.0), 1.6, 0.025)
         lights = [l for l in self.world.point_lights if l[0] != "torch"]
         lights.append(("torch", self.torch + glm.vec3(0, 0.2, 0)))
         self.world.point_lights = lights
@@ -811,10 +856,7 @@ class Ride:
         for sx in (-1, 1):                                   # two short torches, on the left and right sides
             out.append(Part("cyl", glm.scale(T(sx * 0.68, 1.15, 0.15, m), glm.vec3(0.05, 0.62, 0.05)), "metal", (0.3, 0.28, 0.27)))
             out.append(Part("cyl", glm.scale(T(sx * 0.68, 1.74, 0.15, m), glm.vec3(0.2, 0.13, 0.2)), "metal", (0.3, 0.28, 0.27)))
-            # the flame: the SAME teardrop as the soul flames, but warm amber (blue = souls only)
-            fl = 1.0 + 0.12 * math.sin(t * 17 + sx) + 0.05 * math.sin(t * 29 + sx)
-            out.append(Part("sphere", glm.scale(T(sx * 0.68, 1.98, 0.15, m), glm.vec3(0.16, 0.34 * fl, 0.16) * (0.6 + 0.4 * k)),
-                            "white", (0, 0, 0), (2.2 * k, 0.95 * k, 0.2 * k)))
+            # (the flame itself is particles: Ride.update, like Chapter III's torches)
         return out
 
     def falling_matrix(self, piece):

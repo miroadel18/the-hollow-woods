@@ -81,3 +81,9 @@ Sound effects from Freesound, all **CC0** (public domain), picked by Miro:
 - **Roots on hill FREE** by roxyjungle, CC-BY 4.0 - https://sketchfab.com/3d-models/roots-on-hill-free-c49141080d11477e83263c905c2de0d0 (tried for the heart, 9 Dec; no longer used - assets/k_rootshill)
 - **Stylized Gothic Wall Torch** by Galaxy Abundant, CC-BY 4.0 - https://sketchfab.com/3d-models/stylized-gothic-wall-torch-eeee48e402a74a038d63b01878ea40c1 (the keep's wall sconces, assets/k_gtorch: its blue flame cut away in Blender, reduced to 9,000 triangles; the amber fire is the game's own)
 - The throne in the great hall is now the **Demon King Throne** (credited above, assets/k_throne).
+
+## Added 9 Dec (the ride's floating islands)
+
+- **Floating Island** by zhuxiaolin - CC BY 4.0 - https://sketchfab.com/3d-models/floating-island-5bb66e3cf93c497f979494aa1fc56bb3 (earth island with hanging roots; assets/k_island_roots)
+- **Floating Island** by LetsPrintio - CC BY 4.0 - https://sketchfab.com/3d-models/floating-island-0896da12ce7c43c9973880c9a4c2390a (rock peak; assets/k_island_peak)
+- **Floating Island Exp4** by annaeregina69 - CC BY 4.0 - https://sketchfab.com/3d-models/floating-island-exp4-f4f0d9bf50e743e3a2878dcad1bd3fde (under the Gothic towers; assets/k_island_disc)
