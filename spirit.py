@@ -36,6 +36,7 @@ import numpy as np
 MODEL = "claude-opus-5-5"
 WHISPER_MODEL = "small.en"
 MIC_RATE = 16000
+PIPER_VOICE = "en_GB-northern_english_male-medium"   # the spirit's voice (Piper, offline)
 VOICE = "Daniel"                 # a British voice; slowed, lowered and echoed below
 VOICE_RATE = 150                 # words per minute before the pitch-down (which slows it further)
 PITCH = 0.84                     # < 1: deeper and slower
@@ -288,6 +289,24 @@ class Spirit:
                 best = (score, name)
         return (best[1], True) if best else (VOICE, False)
 
+    def _piper(self, text):
+        """A neural voice that runs on this Mac (Piper, offline): 'northern_english_male'
+        (resources/voices; CC BY-SA 4.0, see CREDITS.md), a little slower than normal."""
+        if getattr(self, "_piper_voice", None) is False:
+            return None
+        try:
+            if getattr(self, "_piper_voice", None) is None:
+                from piper import PiperVoice, SynthesisConfig
+                here = os.path.dirname(os.path.abspath(__file__))
+                self._piper_voice = PiperVoice.load(os.path.join(here, "resources", "voices", PIPER_VOICE + ".onnx"))
+                self._piper_cfg = SynthesisConfig(length_scale=1.18, noise_scale=0.7, noise_w_scale=0.9)
+            chunks = list(self._piper_voice.synthesize(text, syn_config=self._piper_cfg))
+            return np.concatenate([c.audio_float_array for c in chunks]).astype(np.float32) if chunks else None
+        except Exception as e:
+            self._piper_voice = False
+            self.error = "piper: %s" % type(e).__name__
+            return None
+
     def _say(self, voice, rate, text, path):
         subprocess.run(["say", "-v", voice, "-r", str(rate), "-o", path, "--file-format=WAVE",
                         "--data-format=LEI16@22050", text], check=True, timeout=25, capture_output=True)
@@ -296,7 +315,10 @@ class Spirit:
 
     def _render(self, text):
         clean = re.sub(r"[*_\"]", "", text)
-        if not hasattr(self, "voice_name"):
+        x = self._piper(clean)                     # Piper's Northern English voice (Miro's choice)...
+        if x is not None:
+            return ghost(x, 22050, pitch=0.95)
+        if not hasattr(self, "voice_name"):        # ...or, if Piper is missing, the best macOS voice
             self.voice_name, self.voice_good = self.pick_voice()
         fd, path = tempfile.mkstemp(suffix=".wav"); os.close(fd)
         try:

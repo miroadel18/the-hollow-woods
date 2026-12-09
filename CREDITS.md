@@ -102,3 +102,10 @@ All CC0 (public domain) recordings from Freesound, prepared by `tools/prepare_ri
 
 The ride's rock spires: the one-sided scan ("Peak, cliff, mountain, rock", above) filled into a
 solid mountain in Blender (`tools/blender/fill_mountain.py`) -> `assets/mtn_peak_full`.
+
+## Added 10 Dec (the greater spirit's voice)
+- The spirit speaks with Piper's "northern_english_male" voice (rhasspy/piper-voices, medium),
+  trained on the OpenSLR 83 dataset (Crowdsourced UK and Ireland English Dialect speech),
+  licensed CC BY-SA 4.0. Piper: github.com/OHF-Voice/piper1-gpl. Model: resources/voices/.
+- Speech-to-text: faster-whisper with OpenAI's Whisper "small.en" model (MIT).
+- The spirit's words: Claude (Anthropic API).

@@ -8,3 +8,4 @@ pygame
 anthropic<1
 faster-whisper
 sounddevice
+piper-tts
