@@ -102,11 +102,17 @@ class Spirit:
             os.environ.setdefault("CT2_VERBOSE", "-1")
             logging.getLogger("faster_whisper").setLevel(logging.ERROR)
             from faster_whisper import WhisperModel
-            # 4 threads: the M4 keeps its other cores for the game, so frames do not stutter
-            self._whisper = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8", cpu_threads=4)
+            # 3 threads: the M4 keeps its other cores for the game, so frames do not stutter
+            self._whisper = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8", cpu_threads=3)
         except Exception as e:                       # not installed / no download: typing still works
             self._whisper = None
             self.error = "speech: %s" % type(e).__name__
+        try:                                         # the VOICE too, before the first line is needed
+            if getattr(self, "_piper_voice", None) is None:
+                self._load_piper()
+        except Exception as e:
+            self._piper_voice = False
+            self.error = "piper: %s" % type(e).__name__
 
     def client(self):
         if self._client is None:
@@ -289,6 +295,29 @@ class Spirit:
                 best = (score, name)
         return (best[1], True) if best else (VOICE, False)
 
+    _piper_lock = threading.Lock()
+
+    def _load_piper(self):
+        with self._piper_lock:                      # (the warm-up and the first line may race)
+            if getattr(self, "_piper_voice", None) is None:
+                self._load_piper_now()
+
+    def _load_piper_now(self):
+        import warnings
+        warnings.filterwarnings("ignore", category=DeprecationWarning, module="piper")
+        import onnxruntime
+        from piper import PiperVoice, SynthesisConfig
+        here = os.path.dirname(os.path.abspath(__file__))
+        path = os.path.join(here, "resources", "voices", PIPER_VOICE + ".onnx")
+        v = PiperVoice.load(path)
+        # only 2 CPU threads: by default it takes EVERY core and the game's frames stutter
+        opts = onnxruntime.SessionOptions()
+        opts.intra_op_num_threads, opts.inter_op_num_threads = 2, 1
+        v.session = onnxruntime.InferenceSession(path, sess_options=opts, providers=["CPUExecutionProvider"])
+        self._piper_cfg = SynthesisConfig(length_scale=1.18, noise_scale=0.7, noise_w_scale=0.9)
+        list(v.synthesize("Hark.", syn_config=self._piper_cfg))      # warm: the first real line is quick
+        self._piper_voice = v
+
     def _piper(self, text):
         """A neural voice that runs on this Mac (Piper, offline): 'northern_english_male'
         (resources/voices; CC BY-SA 4.0, see CREDITS.md), a little slower than normal."""
@@ -296,10 +325,7 @@ class Spirit:
             return None
         try:
             if getattr(self, "_piper_voice", None) is None:
-                from piper import PiperVoice, SynthesisConfig
-                here = os.path.dirname(os.path.abspath(__file__))
-                self._piper_voice = PiperVoice.load(os.path.join(here, "resources", "voices", PIPER_VOICE + ".onnx"))
-                self._piper_cfg = SynthesisConfig(length_scale=1.18, noise_scale=0.7, noise_w_scale=0.9)
+                self._load_piper()
             chunks = list(self._piper_voice.synthesize(text, syn_config=self._piper_cfg))
             return np.concatenate([c.audio_float_array for c in chunks]).astype(np.float32) if chunks else None
         except Exception as e:
