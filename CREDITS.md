@@ -109,3 +109,5 @@ solid mountain in Blender (`tools/blender/fill_mountain.py`) -> `assets/mtn_peak
   licensed CC BY-SA 4.0. Piper: github.com/OHF-Voice/piper1-gpl. Model: resources/voices/.
 - Speech-to-text: faster-whisper with OpenAI's Whisper "small.en" model (MIT).
 - The spirit's words: Claude (Anthropic API).
+- Fonts: Cinzel (Natanael Gama) and IM Fell English (Igino Marini), SIL Open Font License,
+  from github.com/google/fonts. resources/fonts/.

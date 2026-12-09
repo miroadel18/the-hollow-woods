@@ -1746,7 +1746,7 @@ class Game:
                 text, left = self.caption
                 a = min(1.0, left, getattr(self, "caption_total", 7.0) - left + 0.2)
                 y_sub = H * 0.05 if self.ride is not None else H * 0.1      # in the film: inside the lower bar
-                h.text(text, W / 2, y_sub, 21, (0.75, 0.88, 1.0, a), anchor="center", kind="note", wrap=70, align="center")
+                h.text(text, W / 2, y_sub, 25, (0.92, 0.88, 0.8, a), anchor="center", kind="note", wrap=88, align="center")
             y = H * 0.78
             for text, left in self.messages:
                 a = min(1.0, left)
@@ -1795,7 +1795,7 @@ class Game:
 
         elif s == "paused":
             h.rect(0, 0, W, H, (0, 0, 0, 0.6))
-            h.text("PAUSED", W / 2, H * 0.6, 64, (0.75, 0.1, 0.08, 1), kind="title", anchor="center")
+            h.text("PAUSED", W / 2, H * 0.6, 56, (0.86, 0.82, 0.74, 1), kind="title", anchor="center")
             h.text("ESC  resume        R  restart chapter        Q  quit", W / 2, H * 0.45, 18,
                    (0.9, 0.9, 0.9, 0.9), anchor="center")
             h.text("F flashlight   E read   V camera   B beam   SHIFT run   SCROLL zoom", W / 2, H * 0.38, 15,
@@ -1804,62 +1804,66 @@ class Game:
         elif s == "title":
             h.rect(0, 0, W, H, (0, 0, 0, 0.25))
             flick = 0.85 + 0.15 * math.sin(self.time * 13) * math.sin(self.time * 3.1)
-            h.text(TITLE, W / 2, H * 0.6, 92, (0.72 * flick, 0.08, 0.06, 1), kind="title", anchor="center")
-            h.text("a short horror story in three chapters", W / 2, H * 0.53, 20, (0.8, 0.8, 0.8, 0.85),
-                   kind="note", anchor="center")
+            h.text(TITLE.upper(), W / 2 + 2, H * 0.6 - 3, 78, (0, 0, 0, 0.7), kind="title", anchor="center")
+            h.text(TITLE.upper(), W / 2, H * 0.6, 78, (0.86 * flick, 0.82 * flick, 0.74 * flick, 1),
+                   kind="title", anchor="center")
+            h.rect(W / 2 - 170, H * 0.555, 340, 1.5, (0.55, 0.12, 0.08, 0.8))
+            h.text("a short horror story in three chapters", W / 2, H * 0.515, 24, (0.78, 0.75, 0.7, 0.9),
+                   kind="italic", anchor="center")
             a = 0.5 + 0.5 * math.sin(self.time * 3)
-            h.text("Press ENTER to begin", W / 2, H * 0.3, 24, (1, 1, 1, a), anchor="center")
-            h.text("ESC to quit", W / 2, H * 0.25, 14, (0.7, 0.7, 0.7, 0.7), anchor="center")
+            h.text("Press Enter to begin", W / 2, H * 0.3, 26, (0.92, 0.9, 0.85, a), kind="italic", anchor="center")
+            h.text("Esc to quit", W / 2, H * 0.25, 17, (0.65, 0.63, 0.6, 0.7), kind="italic", anchor="center")
 
         elif s == "intro":
             h.rect(0, 0, W, H, (0, 0, 0, 0.88))
-            h.text(INTRO, W / 2, H * 0.32, 22, (0.9, 0.88, 0.82, 1), kind="note", anchor="center",
+            h.text(INTRO, W / 2, H * 0.32, 27, (0.9, 0.88, 0.82, 1), kind="note", anchor="center",
                    wrap=58, align="center")
-            h.text("ENTER", W / 2, H * 0.12, 16, (0.7, 0.7, 0.7, 0.5 + 0.5 * math.sin(self.time * 3)),
-                   anchor="center")
+            h.text("Press Enter", W / 2, H * 0.12, 19, (0.7, 0.7, 0.7, 0.5 + 0.5 * math.sin(self.time * 3)),
+                   kind="italic", anchor="center")
 
         elif s == "chapter":
             h.rect(0, 0, W, H, (0, 0, 0, 0.78))
-            h.text(cfg["name"], W / 2, H * 0.62, 40, (0.75, 0.1, 0.08, 1), kind="title", anchor="center")
-            h.text(cfg["subtitle"], W / 2, H * 0.52, 56, (0.9, 0.88, 0.82, 1), kind="title", anchor="center")
-            h.text(cfg["objective"], W / 2, H * 0.4, 22, (0.9, 0.9, 0.9, 1), kind="note", anchor="center")
+            h.text(cfg["name"].upper(), W / 2, H * 0.63, 26, (0.68, 0.14, 0.1, 1), kind="title", anchor="center")
+            h.text(cfg["subtitle"].upper(), W / 2, H * 0.53, 54, (0.86, 0.82, 0.74, 1), kind="title", anchor="center")
+            h.rect(W / 2 - 120, H * 0.485, 240, 1.5, (0.55, 0.12, 0.08, 0.8))
+            h.text(cfg["objective"], W / 2, H * 0.41, 26, (0.9, 0.88, 0.82, 1), kind="note", anchor="center")
             h.text(cfg["hint"], W / 2, H * 0.34, 16, (0.75, 0.75, 0.75, 1), anchor="center")
             if self.rewards:
                 names = {"wick": "Everburning Wick (oil lasts longer)", "lens": "Old Lantern Lens (wider beam)",
                          "map": "Ranger's Map (keys on minimap)", "ring": "Elinor's Ring"}
                 h.text("Carrying:  " + "   +   ".join(names.get(r, r) for r in sorted(self.rewards)), W / 2, H * 0.27,
                        15, (1.0, 0.85, 0.5, 0.9), anchor="center")
-            h.text("Press ENTER", W / 2, H * 0.15, 18, (1, 1, 1, 0.5 + 0.5 * math.sin(self.time * 3)),
-                   anchor="center")
+            h.text("Press Enter", W / 2, H * 0.15, 22, (0.92, 0.9, 0.85, 0.5 + 0.5 * math.sin(self.time * 3)),
+                   kind="italic", anchor="center")
 
         elif s == "level_done":
             r = cfg["reward"]
             h.rect(0, 0, W, H, (0, 0, 0, 0.8))
-            h.text(f"{cfg['name']} complete", W / 2, H * 0.68, 30, (0.85, 0.85, 0.85, 1), kind="title",
+            h.text(f"{cfg['name']} complete".upper(), W / 2, H * 0.68, 24, (0.68, 0.14, 0.1, 1), kind="title",
                    anchor="center")
-            h.text(r["title"], W / 2, H * 0.55, 54, (1.0, 0.8, 0.35, 1), kind="title", anchor="center")
-            h.text(r["text"], W / 2, H * 0.4, 20, (0.92, 0.9, 0.85, 1), kind="note", anchor="center",
+            h.text(r["title"].upper(), W / 2, H * 0.56, 48, (0.95, 0.8, 0.45, 1), kind="title", anchor="center")
+            h.text(r["text"], W / 2, H * 0.4, 25, (0.92, 0.9, 0.85, 1), kind="note", anchor="center",
                    align="center")
             h.text(f"Time: {int(self.level_time // 60)}:{int(self.level_time % 60):02d}", W / 2, H * 0.3, 16,
                    (0.7, 0.7, 0.7, 1), anchor="center")
-            h.text("Press ENTER to go deeper", W / 2, H * 0.15, 18,
-                   (1, 1, 1, 0.5 + 0.5 * math.sin(self.time * 3)), anchor="center")
+            h.text("Press Enter to go deeper", W / 2, H * 0.15, 22,
+                   (0.92, 0.9, 0.85, 0.5 + 0.5 * math.sin(self.time * 3)), kind="italic", anchor="center")
 
         elif s == "caught":
             h.rect(0, 0, W, H, (0.25 + 0.6 * self.caught_flash, 0, 0, 0.75))
-            h.text("IT FOUND YOU", W / 2, H * 0.55, 96, (0.85, 0.08, 0.05, 1), kind="title", anchor="center")
-            h.text("Press ENTER to try this chapter again", W / 2, H * 0.38, 20, (0.9, 0.9, 0.9, 1),
-                   anchor="center")
+            h.text("IT FOUND YOU", W / 2, H * 0.55, 80, (0.85, 0.08, 0.05, 1), kind="title", anchor="center")
+            h.text("Press Enter to try this chapter again", W / 2, H * 0.38, 24, (0.9, 0.9, 0.9, 1),
+                   kind="italic", anchor="center")
 
         elif s == "ending":
             h.rect(0, 0, W, H, (0, 0, 0, 0.85))
-            h.text(self.ending_title, W / 2, H * 0.72, 54, (0.85, 0.8, 0.7, 1), kind="title", anchor="center")
-            h.text(self.ending_text, W / 2, H * 0.36, 20, (0.9, 0.88, 0.82, 1), kind="note", anchor="center",
+            h.text(self.ending_title.upper(), W / 2, H * 0.8, 48, (0.86, 0.82, 0.74, 1), kind="title", anchor="center")
+            h.text(self.ending_text, W / 2, H * 0.38, 22, (0.9, 0.88, 0.82, 1), kind="note", anchor="center",
                    wrap=64, align="center")
             t = self.end_time
             h.text(f"Total time {int(t // 60)}:{int(t % 60):02d}",
                    W / 2, H * 0.28, 17, (0.75, 0.75, 0.75, 1), anchor="center")
-            h.text("THE END", W / 2, H * 0.16, 40, (0.75, 0.1, 0.08, 1), kind="title", anchor="center")
+            h.text("THE END", W / 2, H * 0.16, 34, (0.68, 0.14, 0.1, 1), kind="title", anchor="center")
 
         if self.fade > 0.01:
             h.rect(0, 0, W, H, (0, 0, 0, self.fade))

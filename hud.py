@@ -23,8 +23,9 @@ from PIL import Image, ImageDraw, ImageFont
 from glutils import RESOURCES, Shader, texture_from_image
 
 FONTS = {
-    "title": "Creepster-Regular.ttf",       # horror titles
-    "note": "SpecialElite-Regular.ttf",     # typewriter, for notes and story
+    "title": "Cinzel.ttf",                  # carved Roman capitals, for titles (Miro, 10 Dec)
+    "note": "IMFellEnglish-Regular.ttf",    # an old printed book, for story, notes, subtitles
+    "italic": "IMFellEnglish-Italic.ttf",   # the same, italic: prompts ("Press ENTER")
     "ui": "OpenSans.ttf",                   # clean HUD text
 }
 
@@ -98,6 +99,9 @@ class HUD:
             path = os.path.join(RESOURCES, "fonts", FONTS[kind])
             try:
                 self._fonts[key] = ImageFont.truetype(path, size)
+                if kind == "title":
+                    try: self._fonts[key].set_variation_by_name("Bold")
+                    except Exception: pass
             except OSError:
                 self._fonts[key] = ImageFont.load_default(size)
         return self._fonts[key]

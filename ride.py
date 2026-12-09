@@ -816,7 +816,8 @@ class Ride:
                 g.sound(item[1], item[2])
 
         # ---- the spirit's words (subtitles in the cinema bars) ------------------
-        if self.narr_i < len(NARRATION) and self.s > NARRATION[self.narr_i][0]:
+        if self.narr_i < len(NARRATION) and self.s > NARRATION[self.narr_i][0] and g.caption is None:
+            # (waits for the last line to be SPOKEN to the end: main.py holds the caption till then)
             g.caption = [NARRATION[self.narr_i][1], 7.0]
             self.narr_i += 1
         g.particles.update(dt, g.time, p.pos, self.world)
