@@ -1443,7 +1443,14 @@ class World:
             q = centre + glm.vec3(math.sin(a), 0, math.cos(a)) * radius
             y = float(self.ground(min(max(q.x, -self.L), self.L), min(max(q.z, -self.L), self.L))) - sink
             k_ = float(rng.uniform(0.5, 0.6))                    # these are wide terrain plates: narrower...
-            m = glm.scale(glm.rotate(T(q.x, y, q.z), a + float(rng.uniform(-0.4, 0.4)), UP), glm.vec3(k_, k_ * 4.0, k_))  # ...and much taller
+            ky = k_ * 4.0                                        # ...and much taller
+            # their FEET go down under the sea of fog (y = -30), so they rise out of it and
+            # never seem to float (Miro, 9 Dec); stretched so the peaks stay as high as before
+            base = -42.0
+            if y > base:
+                ky += (y - base) / max(model.size.y, 1e-3)
+                y = base
+            m = glm.scale(glm.rotate(T(q.x, y, q.z), a + float(rng.uniform(-0.4, 0.4)), UP), glm.vec3(k_, ky, k_))
             prop = models.Prop(model, m, k_, (0.55, 0.57, 0.63), 0.13, pos=q, yaw=a)
             prop.cast_shadow = False
             self.props.append(prop)
