@@ -300,7 +300,7 @@ class Spirit:
             self.voice_name, self.voice_good = self.pick_voice()
         fd, path = tempfile.mkstemp(suffix=".wav"); os.close(fd)
         try:
-            rate, x = self._say(self.voice_name, 150 if self.voice_good else 140, clean, path)
+            rate, x = self._say(self.voice_name, 132 if self.voice_good else 130, clean, path)   # (a little slower: Miro, 10 Dec)
         except Exception as e:
             self.error = "voice: %s" % type(e).__name__
             return None
