@@ -279,6 +279,44 @@ class RideWorld(World):
                                      delay=float(self.rng.uniform(0.0, 0.5))))
         self.falling[key]["geos"].setdefault(material, []).append(geo)
 
+    def boulder(self):
+        """ONE small rock made from the cliff rock model (assets/cliff_game, 7000 triangles):
+        its vertices snapped to a coarse grid and merged (VERTEX CLUSTERING) leave a few
+        hundred triangles; every face gets its own flat normal, so the rock looks chipped
+        and angular.  Scaled to about 1 m high, its base at y = 0."""
+        if getattr(self, "_boulder", None) is None:
+            geo = models.get("cliff_game", self.tex["white"]).geometry
+            v, i = geo[0] if len(geo) == 1 else M.merge(geo)
+            pos = v[:, :3].astype(np.float64)
+            size = pos.max(axis=0) - pos.min(axis=0)
+            cell = size.max() / 9.0
+            keys = np.round(pos / cell).astype(np.int64)
+            _, first, inv = np.unique(keys, axis=0, return_index=True, return_inverse=True)
+            inv = inv.ravel()
+            snapped = np.zeros((len(first), 3))
+            np.add.at(snapped, inv, pos)
+            snapped /= np.bincount(inv)[:, None]
+            tri = self._faces(inv, i)
+            p3 = snapped[tri].reshape(-1, 3)
+            p3 -= [ (p3[:, 0].min() + p3[:, 0].max()) / 2, p3[:, 1].min(), (p3[:, 2].min() + p3[:, 2].max()) / 2]
+            p3 /= p3[:, 1].max()
+            a, b, c = p3[0::3], p3[1::3], p3[2::3]
+            n = np.cross(b - a, c - a)
+            n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+            n = np.repeat(n, 3, axis=0)
+            uv = np.stack([p3[:, 0] + p3[:, 2] * 0.5, p3[:, 1] + p3[:, 2] * 0.5], axis=1) * 0.6
+            vv = np.hstack([p3, n, uv]).astype(np.float32)
+            self._boulder = (vv, np.arange(len(vv), dtype=np.uint32))
+        return self._boulder
+
+    @staticmethod
+    def _faces(inv, i):
+        """The triangles left after vertex clustering: no collapsed ones, no duplicates."""
+        tri = inv[np.asarray(i).reshape(-1, 3)]
+        tri = tri[(tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])]
+        _, keep = np.unique(np.sort(tri, axis=1), axis=0, return_index=True)
+        return tri[np.sort(keep)]
+
     def _build_ledges(self):
         """Where the track runs along the mountainside: a rock shelf, a broken wall of
         rock on the mountain side, and big rock masses behind it."""
@@ -292,9 +330,12 @@ class RideWorld(World):
                 self.add("stone", M.transform(M.box(4.0, 0.35, 4.2, uv_scale=0.4), T(0, -0.17, 0, m)))   # track bed
                 self.add("stone", M.transform(M.box(13.0, 30.0, 4.4, uv_scale=0.08), T(o * 4.0, -15.4, 0, m)))  # shelf
                 if rng.random() < 0.5:                                      # loose rocks on the shelf
-                    q = T(o * float(rng.uniform(3.0, 6.5)), 0.1, float(rng.uniform(-2, 2)), m)
-                    r = float(rng.uniform(0.3, 0.9))
-                    self.add("stone", M.transform(M.sphere(1.0, 8, 5), glm.scale(q, glm.vec3(r * 1.3, r * 0.7, r))))
+                    # a real ROCK (the cliff model, simplified and faceted), not a round ball (Miro, 10 Dec)
+                    r = float(rng.uniform(0.35, 1.0))
+                    q = glm.rotate(T(o * float(rng.uniform(3.0, 6.5)), -0.12 * r, float(rng.uniform(-2, 2)), m),
+                                   float(rng.uniform(0, 6.28)), UP)
+                    self.add("stone", M.transform(self.boulder(), glm.scale(q, glm.vec3(
+                        r * float(rng.uniform(2.4, 3.4)), r * float(rng.uniform(0.6, 1.0)), r * float(rng.uniform(2.0, 2.9))))))
                 s += 4.0
             # the cliff: big rock models (tools/blender/castle.py made them light) on the mountain side
             s = s0
