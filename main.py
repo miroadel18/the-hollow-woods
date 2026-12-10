@@ -570,8 +570,8 @@ class Game:
             elif key == glfw.KEY_B:
                 self.beam_enabled = not self.beam_enabled
                 self.say("Volumetric beam " + ("ON" if self.beam_enabled else "OFF"))
-            elif key in (glfw.KEY_1, glfw.KEY_2) and getattr(self, "keep", None) is not None:
-                self.keep.choose(1 if key == glfw.KEY_1 else 2)           # "say it again" (later: hold T to TALK to the spirit)
+            elif key in (glfw.KEY_1, glfw.KEY_2, glfw.KEY_KP_1, glfw.KEY_KP_2) and getattr(self, "keep", None) is not None:
+                self.keep.choose(1 if key in (glfw.KEY_1, glfw.KEY_KP_1) else 2)           # "say it again" (later: hold T to TALK to the spirit)
             elif key == glfw.KEY_E:
                 note = self.nearby_note()
                 if note is not None:
@@ -1754,8 +1754,10 @@ class Game:
                 h.text(riddle, pad, H - pad - 110 * sc, 13, (0.72, 0.86, 1.0, 0.75), kind="note", wrap=48)
             if s == "play" and self.keep is not None and self.keep.waiting_for_choice():
                 h.rect(0, H * 0.12, W, H * 0.2, (0, 0, 0, 0.55))
-                h.text(keep.CHOICE_TEXT, W / 2, H * 0.17, 22, (0.9, 0.95, 0.85, 1), kind="note", anchor="center",
+                h.text(keep.CHOICE_TEXT, W / 2, H * 0.2, 22, (0.9, 0.95, 0.85, 1), kind="note", anchor="center",
                        wrap=80, align="center")
+                h.text("Press  1  or  2  to choose", W / 2, H * 0.14, 20,
+                       (0.92, 0.9, 0.85, 0.55 + 0.45 * math.sin(self.time * 3)), anchor="center")
             if s == "play" and self.nearby_note() is not None:
                 h.text("Press  E  to read", W / 2, H * 0.28, 20, (1, 0.95, 0.8, 0.95), anchor="center")
             if getattr(self, "frost", 0) > 0.01:                     # cold creeping in from the edges
