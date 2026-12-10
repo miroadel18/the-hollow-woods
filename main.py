@@ -1894,8 +1894,10 @@ class Game:
         import time as _t
         t0 = _t.perf_counter()
         self.capture_mouse(self.state == "play" and not self.selftest)
-        self.update(min(dt, 0.05))
-        self.update_audio(min(dt, 0.05))
+        # a hitch of up to 0.1 s no longer slows the world down: the wraith keeps its real
+        # walking speed even when a frame is late (it looked like walking "slower" - Miro, 10 Dec)
+        self.update(min(dt, 0.1))
+        self.update_audio(min(dt, 0.1))
         self.render()
         spent = (_t.perf_counter() - t0) * 1000
         self.cpu_ms = self.cpu_ms * 0.9 + spent * 0.1
