@@ -91,6 +91,9 @@ def smooth(x):
 
 
 # ======================================================================
+TORCH_X = 0.64          # the torch poles: just outside the cart's side walls (half-width 0.607)
+
+
 class Track:
     """A Catmull-Rom spline through the control points, resampled every 'step'
     metres of ARC LENGTH (so index * step = distance along the track)."""
@@ -737,7 +740,7 @@ class Ride:
 
         # ---- the torch on the cart -------------------------------------------
         mk = glm.scale(m, glm.vec3(self.cart_k))
-        self.torches = [glm.vec3(mk * glm.vec4(sx * 0.68, 1.92, 0.15, 1)) for sx in (-1, 1)]
+        self.torches = [glm.vec3(mk * glm.vec4(sx * TORCH_X, 1.92, 0.15, 1)) for sx in (-1, 1)]
         self.torch = (self.torches[0] + self.torches[1]) * 0.5
         for tip in self.torches:     # the SAME fire as Chapter III's wall torches (Miro, 9 Dec), riding with the cart
             n = int(dt * 50 * self.torch_power + rng.random())
@@ -844,8 +847,13 @@ class Ride:
         k = self.torch_power
         t = self.time
         for sx in (-1, 1):                                   # two short torches, on the left and right sides
-            out.append(Part("cyl", glm.scale(T(sx * 0.68, 1.15, 0.15, m), glm.vec3(0.05, 0.62, 0.05)), "metal", (0.3, 0.28, 0.27)))
-            out.append(Part("cyl", glm.scale(T(sx * 0.68, 1.74, 0.15, m), glm.vec3(0.2, 0.13, 0.2)), "metal", (0.3, 0.28, 0.27)))
+            # the pole is BOLTED to the outside of the cart's side wall (it hung in the air before -
+            # Miro, 10 Dec): it runs down the wall, held by two iron clamps
+            out.append(Part("cyl", glm.scale(T(sx * TORCH_X, 0.45, 0.15, m), glm.vec3(0.06, 1.32, 0.06)), "metal", (0.3, 0.28, 0.27)))
+            for cy in (0.7, 1.12):
+                out.append(Part("box", glm.scale(T(sx * (TORCH_X - 0.035), cy, 0.15, m), glm.vec3(0.11, 0.05, 0.1)),
+                                "metal", (0.22, 0.2, 0.19)))
+            out.append(Part("cyl", glm.scale(T(sx * TORCH_X, 1.74, 0.15, m), glm.vec3(0.2, 0.13, 0.2)), "metal", (0.3, 0.28, 0.27)))
             # (the flame itself is particles: Ride.update, like Chapter III's torches)
         return out
 
