@@ -26,7 +26,7 @@ They are loaded from `assets/` by `models.py` (textures resized to 1024 x 1024).
 | Peak, cliff, mountain, rock (the ride's rock spires) | Metazeon | CC BY 4.0 | https://sketchfab.com/3d-models/peak-cliff-mountain-rock-77809d638bc74232b10c564b178a0570 |
 | Basic Bottle (the lantern-oil flask) | Blender3D | CC BY 4.0 | https://sketchfab.com/3d-models/basic-bottle-b2d9a692c15e4ad980c384fe2d6a8f8c |
 | Medieval Underground Dungeon - Modular Asset Kit (Chapter III) | Andrew Jepson | CC BY 4.0 | https://sketchfab.com/3d-models/medieval-underground-dungeon-modular-asset-kit-4cf57713a01a443b988f5a9ef5c1eda0 |
-| Dungeon Gateway (Chapter III) | josevega | CC BY 4.0 | https://sketchfab.com/3d-models/dungeon-gateway-5a58a8821a5b47cda2710a8fe39751f7 |
+| Dungeon Gateway (Chapter III; tried, not in the final game) | josevega | CC BY 4.0 | https://sketchfab.com/3d-models/dungeon-gateway-5a58a8821a5b47cda2710a8fe39751f7 |
 | Castle Dungeon (Chapter III) | lumoize | CC BY 4.0 | https://sketchfab.com/3d-models/castle-dungeon-8ebe42e0151a4403aabc429025f5f998 |
 | Candles Asset Pack (Chapter III) | Em Marshall | CC BY 4.0 | https://sketchfab.com/3d-models/candles-asset-pack-56a68205dae649a388c6e3ba04145a9e |
 | Demon King Throne – Dark Fantasy Gothic Chair (Chapter III) | UNREAL JOELAB | CC BY 4.0 | https://sketchfab.com/3d-models/demon-king-throne-dark-fantasy-gothic-chair-83ccfc1c656644278655b113f4083700 |
@@ -71,14 +71,12 @@ Sound effects from Freesound, all **CC0** (public domain), picked by Miro:
 
 - **Sponza** by studio lab - https://sketchfab.com/3d-models/sponza-0cbee5e07f3a4fae95be8b3a036abc91
   - **CC BY-NC 4.0 (non-commercial: fine for this course project, not for sale)**. The great hall, 1.6x (assets/k_sponza)
-- **Medieval Gothic Wooden Throne** by Galaxy Abundant, CC-BY - https://sketchfab.com/3d-models/medieval-gothic-wooden-throne-b85a9e4ca9e64e6b95c33c1ed628d21f
+- **Medieval Gothic Wooden Throne** (tried, not in the final game) by Galaxy Abundant, CC-BY - https://sketchfab.com/3d-models/medieval-gothic-wooden-throne-b85a9e4ca9e64e6b95c33c1ed628d21f
 - **Gothic wooden door** by lvv_dsgn.99, CC-BY - https://sketchfab.com/3d-models/gothic-wooden-door-f9da39ab77a54be5a13dc1389b3c31d2 (the castle's great doors, 5.2x)
 - The castle outside (assets/k_castle) is the same castle model as Chapter I's backdrop, with a 12 m gate cut into its front wall.
 
 ## Added 9 Dec (the heart and the throne)
 
-- **Tree Stump with big Roots [Free]** by RodoxDE, CC-BY 4.0 - https://sketchfab.com/3d-models/tree-stump-with-big-roots-free-bd60213e01574f94a715d01936f4ee82 (tried for the heart, 9 Dec; no longer used - assets/k_stump)
-- **Roots on hill FREE** by roxyjungle, CC-BY 4.0 - https://sketchfab.com/3d-models/roots-on-hill-free-c49141080d11477e83263c905c2de0d0 (tried for the heart, 9 Dec; no longer used - assets/k_rootshill)
 - **Stylized Gothic Wall Torch** by Galaxy Abundant, CC-BY 4.0 - https://sketchfab.com/3d-models/stylized-gothic-wall-torch-eeee48e402a74a038d63b01878ea40c1 (the keep's wall sconces, assets/k_gtorch: its blue flame cut away in Blender, reduced to 9,000 triangles; the amber fire is the game's own)
 - The throne in the great hall is now the **Demon King Throne** (credited above, assets/k_throne).
 
