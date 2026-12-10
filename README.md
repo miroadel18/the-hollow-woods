@@ -8,6 +8,11 @@
 
 ![Title screen](docs/title.jpg)
 
+### ▶ [Watch the demo video](https://github.com/miroadel18/the-hollow-woods/releases/download/v1.0/The-Hollow-Woods-demo.mov)
+
+A full playthrough (8 minutes): all three chapters, the ride, talking to the spirit, and an ending.
+It is attached to the [v1.0 release](https://github.com/miroadel18/the-hollow-woods/releases/tag/v1.0).
+
 You play a faceless wraith carrying a lantern through a fog-drowned forest, up a ruined mountain
 railway, across a frozen village and into Blackmere Keep. An ancient spirit, chained beneath the
 castle, guides you in riddles. **It is an AI character: you can speak to it with your
